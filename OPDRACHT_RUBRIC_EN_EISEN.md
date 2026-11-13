@@ -156,3 +156,4 @@ pacman-competition-3-master/
 | **Doodlopende Gangen** | Negatieve strafscore per stap | Vluchtgedrag bij zichtbare geest | Offline cul-de-sac pruning met wiskundige dieptetest |
 | **Toernooiscore vs Baseline** | Wisselend (0-0 tot +8) | Ruime winst (+13) | **Grote overwinningen (+10 tot +37, knock-outs)** |
 | **Doel beoordeling** | Experimenteel startpunt | Betrouwbare voldoende (6) | **Maximale score (9 – 10)** |
+
