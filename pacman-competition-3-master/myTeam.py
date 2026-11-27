@@ -758,7 +758,10 @@ class ApexBaseAgent(CaptureAgent):
         # Bepaal of we direct moeten terugkeren om punten veilig te verzilveren
         min_food_dist = min((self.dist(me, f) for f in food_list), default=999)
         min_scared = min(opp_scared_timers, default=None)
-        map_scale_limit = 6 if len(maze.cells) < 300 else (7 if support_mode else 9)
+        if board.width >= 38 and min_ghost_dist >= 8:
+            map_scale_limit = 12 if not support_mode else 9
+        else:
+            map_scale_limit = 6 if len(maze.cells) < 300 else (7 if support_mode else 9)
         if min_scared is not None and min_scared > 10:
             map_scale_limit = 12
 
@@ -961,11 +964,14 @@ class ApexBaseAgent(CaptureAgent):
                             target = gate
 
                 if target == inv_pos and inv_carry > 0:
-                    exit_b = min(board.border_crossings, key=lambda b: self.dist(inv_pos, b))
-                    d_inv_exit = self.dist(inv_pos, exit_b)
-                    d_me_exit = self.dist(me, exit_b)
-                    if d_inv_exit <= 3 and d_me_exit <= d_inv_exit and self.dist(me, inv_pos) > 2:
-                        target = exit_b
+                    home_from_inv = maze.bfs([inv_pos], blocked=board.enemy_cells)
+                    reach_exits = [b for b in board.border_crossings if b in home_from_inv]
+                    if reach_exits:
+                        exit_b = min(reach_exits, key=lambda b: home_from_inv[b])
+                        d_inv_exit = home_from_inv[exit_b]
+                        d_me_exit = self.dist(me, exit_b)
+                        if d_inv_exit <= 3 and d_me_exit <= d_inv_exit and self.dist(me, inv_pos) > 2:
+                            target = exit_b
 
         elif hidden_invaders:
             target, _ = max(
