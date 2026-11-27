@@ -35,17 +35,18 @@ Architectuur (Iteratie 3 - Geavanceerde Multi-Agent Compositie):
    (d) de sonar-afstandsmeting getDistanceProb,
    (e) exacte voedselverdwijning gekoppeld aan numCarrying en respawn-detectie.
 
-3. Veilige Padplanning, Ontsnappingscheck & Dynamische Flankering
+3. Veilige Padplanning, 2-ply Minimax & Proactieve Flankering
    Op vijandelijk terrein plannen we met snelle multi-source afstandvelden rond
-   spoken, gecombineerd met een real-time ontsnappingstest (can_escape) naar
-   onze grens of een krachtcapsule. Bij kamperende verdedigers op de grens kiest
-   de agent automatisch een open flank-overgang ver van het gevaar.
+   spoken, gecombineerd met een real-time ontsnappingstest (can_escape) en een
+   lokale 2-ply Minimax-lookahead zodra een actieve geest binnen 4 stappen is.
+   Bij geblokkeerde grensovergangen kiest de aanvaller proactief een vrije
+   flank-overgang met gunstige voedselclusters.
 
-4. Dynamische Teamcoordinatie & Onderscheppingsverdediging
-   Via het gedeelde TeamBlackboard wisselen de agents naadloos van rol wanneer
-   hun posities daarom vragen, ondersteunt de tweede agent de aanval zodra onze
-   helft veilig is, en snijdt de verdediger indringers binnendoor af via poorten,
-   capsule-dekking en grensuitgangen.
+4. Dynamische Teamcoordinatie, Centrale Patrouille & Onderschepping
+   Via het gedeelde TeamBlackboard wisselen de agents naadloos van rol,
+   helpt een vrije aanvaller bij dubbele vijandelijke inbraken (2v2), keert
+   SUPPORT_ATTACK vroegtijdig terug bij naderend gevaar, en patrouilleert de
+   verdediger op centrale minimax-knooppunten die alle ingangen snel dekken.
 """
 
 from __future__ import annotations
@@ -277,7 +278,7 @@ class BeliefTracker:
 class TeamBlackboard:
     """
     Gedeeld geheugen voor beide teamgenoten:
-    - Topologie, grenzen, patrouillepunten en grensafstanden.
+    - Topologie, grenzen, minimax-patrouillepunten en grensafstanden.
     - Gezamenlijke Bayesiaanse beliefs inclusief kill/respawn- en voedseldetectie.
     - Dynamische rolverdeling (ATTACK, SUPPORT_ATTACK, DEFEND).
     """
@@ -298,6 +299,7 @@ class TeamBlackboard:
         self.border_set: set[tuple[int, int]] = set()
         self.dist_to_home: dict[tuple[int, int], int] = {}
         self.patrol_spots: list[tuple[int, int]] = []
+        self.max_border_dist: dict[tuple[int, int], int] = {}
         self._reset_match_state()
 
     def _reset_match_state(self):
@@ -370,6 +372,15 @@ class TeamBlackboard:
                 if c not in self.maze.gate and 1 <= home_connected[c] <= 5
             ]
             self.patrol_spots = spots or list(self.border_crossings)
+
+            # Minimax-grensdekking: voor elk patrouillepunt de maximale reistijd tot alle open grensingangen
+            self.max_border_dist = {s: 0 for s in self.patrol_spots}
+            for b in self.border_crossings:
+                b_map = self.maze.bfs([b], blocked=self.enemy_cells)
+                for s in self.patrol_spots:
+                    d_sb = b_map.get(s, 99)
+                    if d_sb > self.max_border_dist[s]:
+                        self.max_border_dist[s] = d_sb
 
         if self.attacker_idx is None:
             team = agent.getTeam(gameState)
@@ -567,7 +578,7 @@ class TeamBlackboard:
 #####################
 
 class ApexBaseAgent(CaptureAgent):
-    """Gedeelde besluitvorming voor aanval, flankering, ontsnapping en verdediging."""
+    """Gedeelde besluitvorming voor aanval, 2-ply Minimax, flankering en verdediging."""
 
     def __init__(self, index: int, board: Optional[TeamBlackboard] = None, timeForComputing: float = 0.1):
         super().__init__(index, timeForComputing)
@@ -635,6 +646,46 @@ class ApexBaseAgent(CaptureAgent):
                     q.append((n, nk))
         return False
 
+    def two_ply_safety(self,
+                       nxt: tuple[int, int],
+                       vis_active_ghosts: list[tuple[int, int]],
+                       capsule_set: set[tuple[int, int]]) -> float:
+        """
+        Upgrade 1: Lokale 2-ply Minimax wanneer een actieve geest dichtbij is (<= 4).
+        Simuleert de beste tegenzet van de dichtstbijzijnde geest(en) en checkt
+        of Pacman in zijn vervolgzet nog kan ontsnappen of een capsule kan pakken.
+        """
+        nbrs = self.board.maze.nbrs
+        home_cells = self.board.home_cells
+        if nxt in home_cells or nxt in capsule_set:
+            return 0.0
+
+        close_ghosts = [g for g in vis_active_ghosts if self.dist(nxt, g) <= 4]
+        if not close_ghosts:
+            return 0.0
+
+        # Worst-case 1-stap reactie van nabije spoken (stap zo dicht mogelijk naar nxt)
+        worst_ghosts = []
+        for g in close_ghosts:
+            g_opts = [gn for gn in nbrs.get(g, ()) if gn in self.board.enemy_cells] + [g]
+            best_g = min(g_opts, key=lambda gn: self.dist(gn, nxt))
+            worst_ghosts.append(best_g)
+
+        if any(self.dist(nxt, wg) == 0 for wg in worst_ghosts):
+            return -50000.0
+
+        # Kan Pacman vanaf nxt in 1 stap thuis/capsule halen of veilig verder lopen?
+        pac_next_opts = nbrs.get(nxt, ())
+        for n2 in pac_next_opts:
+            if n2 in home_cells or n2 in capsule_set:
+                return 0.0
+            if any(self.dist(n2, wg) <= 1 for wg in worst_ghosts):
+                continue
+            if any(self.dist(n3, wg) > 1 for n3 in nbrs.get(n2, ()) for wg in worst_ghosts[:1]):
+                return 0.0
+
+        return -150.0
+
     # ---------- aanvallen ----------
 
     def attack(self, gameState, support_mode: bool = False, force_return: bool = False) -> str:
@@ -675,7 +726,6 @@ class ApexBaseAgent(CaptureAgent):
             elif pos is not None:
                 vis_invaders.append((_ipos(pos), st.numCarrying))
 
-        # Exacte aankomsttijden van zichtbare spoken voor ontsnappingsanalyse
         ghost_arrival = maze.bfs(vis_active_ghosts, max_dist=16) if vis_active_ghosts else {}
         for spos, stimer in vis_soon_ghosts:
             for p, d in maze.bfs([spos], max_dist=12).items():
@@ -685,7 +735,7 @@ class ApexBaseAgent(CaptureAgent):
         min_ghost_dist = min((self.dist(me, gp) for gp in vis_active_ghosts), default=999)
         dist_home = board.dist_to_home.get(me, 0)
 
-        # Dynamische flankering wanneer een verdediger onze grensovergang blokkeert
+        # Upgrade 2: Proactieve flank-keuze vóórdat Pacman bij de grens vastloopt
         if carrying > 0 or (my_state.isPacman and dist_home >= 3):
             self.flank_target = None
             self.flank_timer = 0
@@ -723,7 +773,6 @@ class ApexBaseAgent(CaptureAgent):
             or (carrying >= map_scale_limit and len(food_list) > 2)
         )
 
-        # Voedselverdeling tussen teamgenoten + doodlopende-gang filter
         mate_idx = self.teammate_index(gameState)
         mate_raw = gameState.getAgentPosition(mate_idx)
         mate_pos = _ipos(mate_raw) if mate_raw is not None else None
@@ -762,7 +811,6 @@ class ApexBaseAgent(CaptureAgent):
         else:
             target_food_set = set(candidate_food)
 
-        # Veilige 1-pass BFS afstandvelden rond direct dodelijke vakjes
         danger_cells = {p for p, gd in ghost_arrival.items() if p in board.enemy_cells and gd <= 1}
         home_bfs = maze.bfs(board.border_crossings, blocked=danger_cells)
         food_bfs = maze.bfs(target_food_set, blocked=danger_cells) if target_food_set else {}
@@ -776,19 +824,22 @@ class ApexBaseAgent(CaptureAgent):
             nxt_enemy = nxt in board.enemy_cells
             val = 0.0
 
-            # 1. Overleving & ontsnappingsgarantie op vijandelijk terrein
+            # 1. Overleving, ontsnappingsgarantie & 2-ply Minimax op vijandelijk terrein
             if nxt_enemy:
                 g_arr = ghost_arrival.get(nxt, 999)
                 if g_arr <= 1:
                     val -= 100000.0
                 elif not self.can_escape(nxt, ghost_arrival, capsule_set):
                     val += -40000.0 + 50.0 * min(g_arr, 12) - 40.0 * board.dist_to_home.get(nxt, 0)
-                elif g_arr == 2:
-                    val -= 80.0
-                elif g_arr == 3:
-                    val -= 15.0
+                else:
+                    if vis_active_ghosts and min_ghost_dist <= 4:
+                        val += self.two_ply_safety(nxt, vis_active_ghosts, capsule_set)
+                    if g_arr == 2:
+                        val -= 80.0
+                    elif g_arr == 3:
+                        val -= 15.0
 
-            # 2. Eigen helft: pak zichtbare indringers opportunistisch mee (of ontwijk als wij bang zijn)
+            # 2. Eigen helft: pak zichtbare indringers opportunistisch mee
             if not nxt_enemy and vis_invaders:
                 if my_state.scaredTimer > 0:
                     d_inv = min(self.dist(nxt, ip) for ip, _ in vis_invaders)
@@ -804,7 +855,7 @@ class ApexBaseAgent(CaptureAgent):
                         elif d_inv == 1 and carrying == 0:
                             val += 2400.0 + 200.0 * ic
 
-            # 3. Voorkom op elkaar gestapeld lopen op eigen helft
+            # 3. Voorkom stapelen op dezelfde cel op eigen helft
             if not nxt_enemy and mate_pos is not None and nxt == mate_pos:
                 val -= 3.0
 
@@ -812,7 +863,7 @@ class ApexBaseAgent(CaptureAgent):
             if my_state.isPacman and not nxt_enemy and carrying > 0:
                 val += 22000.0 * carrying
 
-            # 5. Doelnavigatie (terugkeren vs. aanvallen/flankeren)
+            # 5. Doelnavigatie
             if must_return:
                 if nxt in home_bfs:
                     val += -160.0 * home_bfs[nxt] + (40.0 if nxt in food_set else 0.0)
@@ -841,7 +892,6 @@ class ApexBaseAgent(CaptureAgent):
 
                     val += 18.0 * sum(1 for f in target_food_set if f != nxt and self.dist(nxt, f) <= 4)
 
-                # Pak een bange geest alleen mee als we er direct bovenop stappen
                 if any(nxt == gp and stimer >= 1 for gp, stimer in vis_scared_ghosts):
                     val += 55.0
 
@@ -894,17 +944,14 @@ class ApexBaseAgent(CaptureAgent):
             )
             target = inv_pos
 
-            # Als wij bijna niet meer bang zijn en een drager wil vluchten: bewaak alvast zijn exit!
             if 1 <= my_state.scaredTimer <= 5 and inv_carry > 0:
                 target = min(board.border_crossings, key=lambda b: self.dist(inv_pos, b))
             else:
-                # 1. Bescherm een bedreigde eigen krachtcapsule als wij die nog kunnen dekken
                 if def_caps and my_state.scaredTimer == 0:
                     near_cap = min(def_caps, key=lambda c: self.dist(inv_pos, c))
                     if self.dist(inv_pos, near_cap) <= 4 and self.dist(me, near_cap) <= self.dist(inv_pos, near_cap) and self.dist(me, inv_pos) > 2:
                         target = near_cap
 
-                # 2. Sluit een indringer op bij de uitgang van een doodlopende gang
                 if target == inv_pos and inv_pos in maze.gate:
                     gate = maze.gate[inv_pos]
                     if gate in board.home_cells and me != gate:
@@ -913,7 +960,6 @@ class ApexBaseAgent(CaptureAgent):
                         if d_me_gate <= d_inv_gate + 1 and d_me_gate < self.dist(me, inv_pos):
                             target = gate
 
-                # 3. Snijd een vluchtende voedseldrager af bij de dichtstbijzijnde grensovergang
                 if target == inv_pos and inv_carry > 0:
                     exit_b = min(board.border_crossings, key=lambda b: self.dist(inv_pos, b))
                     d_inv_exit = self.dist(inv_pos, exit_b)
@@ -931,7 +977,7 @@ class ApexBaseAgent(CaptureAgent):
             target = board.alarm_pos
 
         else:
-            # Chokepoint-patrouille met extra gewicht op verdedigde krachtcapsules
+            # Upgrade 4: Centrale knooppunt-patrouille met Minimax-grensdekking
             spots = [s for s in board.patrol_spots if s != mate_pos] or board.patrol_spots
             sampled_food = def_food[::max(1, len(def_food) // 8)] if def_food else []
             weighted_assets = sampled_food + def_caps * 2
@@ -939,21 +985,24 @@ class ApexBaseAgent(CaptureAgent):
                 target = min(
                     spots,
                     key=lambda p: (
-                        0.46 * min(self.dist(p, op) for op in approaching)
-                        + 0.54 * (sum(self.dist(p, a) for a in weighted_assets) / len(weighted_assets))
+                        0.40 * min(self.dist(p, op) for op in approaching)
+                        + 0.45 * (sum(self.dist(p, a) for a in weighted_assets) / len(weighted_assets))
+                        + 0.18 * board.max_border_dist.get(p, 0)
                         + (0.35 if p in board.border_set else 0.0)
                     ),
                 )
             elif weighted_assets:
                 avg_y = sum(a[1] for a in weighted_assets) / len(weighted_assets)
-                target = min(spots, key=lambda p: abs(p[1] - avg_y) + 0.3 * board.dist_to_home.get(p, 0))
+                target = min(
+                    spots,
+                    key=lambda p: abs(p[1] - avg_y) + 0.25 * board.max_border_dist.get(p, 0),
+                )
             else:
-                target = spots[len(spots) // 2]
+                target = min(spots, key=lambda p: board.max_border_dist.get(p, 0))
 
         if Directions.STOP in actions and len(actions) > 1 and (vis_invaders or me != target):
             actions.remove(Directions.STOP)
 
-        # Binnendoor-afstand over eigen helft; fallback bij geisoleerde startgangen
         target_home_dist = maze.bfs([target], blocked=board.enemy_cells) if target is not None else {}
         isolated_spawn = target is not None and me not in target_home_dist
         if isolated_spawn:
