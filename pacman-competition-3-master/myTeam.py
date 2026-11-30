@@ -1,17 +1,6 @@
-# VanguardTeam.py
-# ---------------
-# Team Vanguard voor Pacman Capture The Flag (DM-E).
-#
-# Architectuur:
-# Beide agents gebruiken een deterministische Finite State Machine (FSM) met
-# vooraf berekende doolhofafstanden (getMazeDistance).
-#
-# Rolverdeling:
-# - VanguardOffenseAgent: verzamelt pellets aan de overkant en keert op tijd
-#   terug naar de eigen helft om punten veilig te stellen.
-# - VanguardDefenseAgent: bewaakt de eigen helft via direct zicht, een
-#   voedsel-alarm bij verdwijnende stippen en grenspatrouille.
+"""Team Vanguard V2 voor Pacman Capture The Flag."""
 
+import heapq
 from captureAgents import CaptureAgent
 from game import Directions
 
@@ -24,27 +13,25 @@ def createTeam(
     second: str = "VanguardDefenseAgent",
     **kwargs,
 ) -> list[CaptureAgent]:
-    """Stel het team samen met een vaste aanvaller en een vaste verdediger."""
+    """Maakt een team aan met een vaste aanvaller en een vaste verdediger."""
     return [globals()[first](firstIndex), globals()[second](secondIndex)]
 
 
 class VanguardBaseAgent(CaptureAgent):
-    """Basis-agent met gedeelde hulpfuncties voor grensdetectie en navigatie."""
+    """Basis-agent met doolhofanalyse, grensdetectie en A*-navigatie."""
 
     def registerInitialState(self, gameState) -> None:
-        """Initialiseer borddimensies, grenslijnen en open grensovergangen."""
+        """Initialiseert borddimensies, grensovergangen, buren en dead-ends."""
         super().registerInitialState(gameState)
         self.start = gameState.getAgentPosition(self.index)
         walls = gameState.getWalls()
         self.width = walls.width
         self.height = walls.height
 
-        # Rood speelt links (x < mid_x), blauw speelt rechts (x >= mid_x).
         mid_x = self.width // 2
         self.home_x = (mid_x - 1) if self.red else mid_x
         self.enemy_x = mid_x if self.red else (mid_x - 1)
 
-        # Verzamel alle open doorgangen op de middenlijn.
         self.border_crossings = [
             (self.home_x, y)
             for y in range(self.height)
@@ -57,58 +44,103 @@ class VanguardBaseAgent(CaptureAgent):
                 if not walls[self.home_x][y]
             ]
 
+        self.neighbors: dict[tuple[int, int], list[tuple[int, int]]] = {}
+        for x in range(self.width):
+            for y in range(self.height):
+                if walls[x][y]:
+                    continue
+                nbrs = []
+                for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+                    nx, ny = x + dx, y + dy
+                    if 0 <= nx < self.width and 0 <= ny < self.height and not walls[nx][ny]:
+                        nbrs.append((nx, ny))
+                self.neighbors[(x, y)] = nbrs
+
+        self.dead_ends = self._find_dead_ends()
+
+    def _find_dead_ends(self) -> set[tuple[int, int]]:
+        """Pelt knopen met graad <= 1 iteratief af om doodlopende gangen te vinden."""
+        degree = {pos: len(nbrs) for pos, nbrs in self.neighbors.items()}
+        stack = [pos for pos, deg in degree.items() if deg <= 1]
+        dead_ends: set[tuple[int, int]] = set()
+
+        while stack:
+            curr = stack.pop()
+            if curr in dead_ends:
+                continue
+            dead_ends.add(curr)
+            for nxt in self.neighbors[curr]:
+                if nxt not in dead_ends:
+                    degree[nxt] -= 1
+                    if degree[nxt] <= 1:
+                        stack.append(nxt)
+
+        return dead_ends
+
     def is_home(self, pos: tuple[int, int]) -> bool:
-        """Geef True terug als een positie op de eigen helft van het bord ligt."""
+        """Geeft True terug als een vakje op de eigen helft ligt."""
         mid_x = self.width // 2
         return pos[0] < mid_x if self.red else pos[0] >= mid_x
 
-    def get_best_action_towards(
+    def astar_action(
         self,
         gameState,
-        target_pos: tuple[int, int],
-        avoid_positions: set[tuple[int, int]] | None = None,
+        targets: list[tuple[int, int]],
+        danger_costs: dict[tuple[int, int], float] | None = None,
     ) -> str:
-        """Kies de legale zet die de doolhofafstand tot target_pos minimaliseert."""
-        if avoid_positions is None:
-            avoid_positions = set()
+        """Geeft de eerste actie van het goedkoopste A*-pad naar targets."""
+        if not targets:
+            return Directions.STOP
+        if danger_costs is None:
+            danger_costs = {}
 
-        legal_actions = gameState.getLegalActions(self.index)
-        moving_actions = [a for a in legal_actions if a != Directions.STOP]
-        if not moving_actions:
+        start_pos = gameState.getAgentPosition(self.index)
+        target_set = set(targets)
+        if start_pos in target_set:
             return Directions.STOP
 
-        best_action = None
-        min_dist = 999999
+        first_step_map: dict[tuple[int, int], str] = {}
+        for action in gameState.getLegalActions(self.index):
+            if action == Directions.STOP:
+                continue
+            nxt = gameState.generateSuccessor(self.index, action).getAgentPosition(self.index)
+            first_step_map[nxt] = action
 
-        for action in moving_actions:
-            succ = gameState.generateSuccessor(self.index, action)
-            next_pos = succ.getAgentPosition(self.index)
-            if next_pos in avoid_positions:
+        if not first_step_map:
+            return Directions.STOP
+
+        def heuristic(pos: tuple[int, int]) -> int:
+            return min(self.getMazeDistance(pos, t) for t in targets)
+
+        pq: list[tuple[float, float, tuple[int, int], str]] = []
+        best_g: dict[tuple[int, int], float] = {start_pos: 0.0}
+
+        for nxt, action in first_step_map.items():
+            g_cost = 1.0 + danger_costs.get(nxt, 0.0)
+            best_g[nxt] = g_cost
+            heapq.heappush(pq, (g_cost + heuristic(nxt), g_cost, nxt, action))
+
+        while pq:
+            _, g_curr, curr, first_act = heapq.heappop(pq)
+            if curr in target_set:
+                return first_act
+            if g_curr > best_g.get(curr, float("inf")):
                 continue
 
-            dist = self.getMazeDistance(next_pos, target_pos)
-            if dist < min_dist:
-                min_dist = dist
-                best_action = action
+            for nxt in self.neighbors.get(curr, ()):
+                g_next = g_curr + 1.0 + danger_costs.get(nxt, 0.0)
+                if g_next < best_g.get(nxt, float("inf")):
+                    best_g[nxt] = g_next
+                    heapq.heappush(pq, (g_next + heuristic(nxt), g_next, nxt, first_act))
 
-        # Valt terug op de dichtstbijzijnde zet als alle zetten geblokkeerd zijn.
-        if best_action is None:
-            best_action = min(
-                moving_actions,
-                key=lambda a: self.getMazeDistance(
-                    gameState.generateSuccessor(self.index, a).getAgentPosition(self.index),
-                    target_pos,
-                ),
-            )
-
-        return best_action
+        return min(first_step_map.items(), key=lambda item: heuristic(item[0]))[1]
 
 
 class VanguardOffenseAgent(VanguardBaseAgent):
-    """Aanvalsagent met 3 toestanden: RETREAT, CAPSULE en COLLECT."""
+    """Aanvalsagent met toestanden RETREAT, CAPSULE en COLLECT."""
 
     def chooseAction(self, gameState) -> str:
-        """Bepaal de volgende aanvalsactie op basis van de FSM-prioriteiten."""
+        """Kiest de aanvalsactie op basis van buit, gevaar en A*-paden."""
         my_pos = gameState.getAgentPosition(self.index)
         my_state = gameState.getAgentState(self.index)
         food_list = self.getFood(gameState).asList()
@@ -128,68 +160,66 @@ class VanguardOffenseAgent(VanguardBaseAgent):
             default=999,
         )
 
-        # Markeer posities van gevaarlijke spoken en hun directe buren als verboden.
-        forbidden_cells: set[tuple[int, int]] = set()
+        # Strafkosten rond zichtbare spoken (afstand 0, 1 en 2)
+        danger_costs: dict[tuple[int, int], float] = {}
         for g_pos in scary_ghosts:
-            forbidden_cells.add(g_pos)
-            for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-                forbidden_cells.add((g_pos[0] + dx, g_pos[1] + dy))
+            danger_costs[g_pos] = max(danger_costs.get(g_pos, 0.0), 1000.0)
+            for nxt in self.neighbors.get(g_pos, ()):
+                danger_costs[nxt] = max(danger_costs.get(nxt, 0.0), 200.0)
+                for nxt2 in self.neighbors.get(nxt, ()):
+                    danger_costs[nxt2] = max(danger_costs.get(nxt2, 0.0), 30.0)
 
-        # TOESTAND 1: RETREAT (terugkeren naar eigen helft om punten te verzilveren)
+        if ghost_dist <= 6:
+            for cell in self.dead_ends:
+                if not self.is_home(cell):
+                    danger_costs[cell] = danger_costs.get(cell, 0.0) + 80.0
+
         time_left = getattr(gameState.data, "timeleft", 1200)
         dist_to_border = min(
             self.getMazeDistance(my_pos, b) for b in self.border_crossings
         )
 
+        # 1. RETREAT: tijdig punten veiligstellen of vluchten bij gevaar
         should_retreat = (
             my_state.numCarrying >= 3
             or (my_state.numCarrying >= 1 and ghost_dist <= 4)
             or len(food_list) <= 2
             or (time_left < dist_to_border * 2 + 10 and my_state.numCarrying > 0)
         )
-
         if should_retreat and my_state.isPacman:
-            nearest_border = min(
-                self.border_crossings,
-                key=lambda b: self.getMazeDistance(my_pos, b),
-            )
-            return self.get_best_action_towards(gameState, nearest_border, forbidden_cells)
+            return self.astar_action(gameState, self.border_crossings, danger_costs)
 
-        # TOESTAND 2: CAPSULE (pak krachtcapsule als spook dichtbij is)
+        # 2. CAPSULE: pak krachtcapsule als het spook verder weg is
         if capsules and ghost_dist < 6:
             nearest_capsule = min(
                 capsules,
                 key=lambda c: self.getMazeDistance(my_pos, c),
             )
             if self.getMazeDistance(my_pos, nearest_capsule) < ghost_dist:
-                return self.get_best_action_towards(gameState, nearest_capsule, forbidden_cells)
+                return self.astar_action(gameState, [nearest_capsule], danger_costs)
 
-        # TOESTAND 3: COLLECT (loop naar de dichtstbijzijnde stip)
+        # 3. COLLECT: loop naar de dichtstbijzijnde stip
         if food_list:
             nearest_food = min(
                 food_list,
                 key=lambda f: self.getMazeDistance(my_pos, f),
             )
-            return self.get_best_action_towards(gameState, nearest_food, forbidden_cells)
+            return self.astar_action(gameState, [nearest_food], danger_costs)
 
-        nearest_border = min(
-            self.border_crossings,
-            key=lambda b: self.getMazeDistance(my_pos, b),
-        )
-        return self.get_best_action_towards(gameState, nearest_border)
+        return self.astar_action(gameState, self.border_crossings, danger_costs)
 
 
 class VanguardDefenseAgent(VanguardBaseAgent):
-    """Verdedigingsagent met 3 toestanden: INTERCEPT, ALARM en PATROL."""
+    """Verdedigingsagent met toestanden INTERCEPT, ALARM en PATROL."""
 
     def registerInitialState(self, gameState) -> None:
-        """Sla de beginvoorraad verdedigde stippen op voor het inbreker-alarm."""
+        """Slaat de eigen stippenvoorraad op voor het voedsel-alarm."""
         super().registerInitialState(gameState)
         self.last_defending_food = set(self.getFoodYouAreDefending(gameState).asList())
         self.alarm_pos: tuple[int, int] | None = None
 
     def chooseAction(self, gameState) -> str:
-        """Bepaal de volgende verdedigingsactie op basis van zicht en voedsel-alarm."""
+        """Onderschept indringers, controleert verdwenen stippen of patrouilleert."""
         my_pos = gameState.getAgentPosition(self.index)
         my_state = gameState.getAgentState(self.index)
         defending_food = set(self.getFoodYouAreDefending(gameState).asList())
@@ -209,7 +239,7 @@ class VanguardDefenseAgent(VanguardBaseAgent):
             if opp.isPacman and opp.getPosition() is not None
         ]
 
-        # TOESTAND 1: INTERCEPT (indringer zichtbaar -> jagen of op afstand blokkeren)
+        # 1. INTERCEPT: jaag op zichtbare indringer (of houd afstand als scared)
         if invaders:
             target_invader = min(
                 invaders,
@@ -244,15 +274,15 @@ class VanguardDefenseAgent(VanguardBaseAgent):
 
                 return best_act if best_act != Directions.STOP else fallback_act
 
-            return self.get_best_action_towards(gameState, target_invader)
+            return self.astar_action(gameState, [target_invader])
 
-        # TOESTAND 2: ALARM (eigen stip verdwenen in fog-of-war -> onderzoek locatie)
+        # 2. ALARM: onderzoek laatst verdwenen stip buiten zichtbereik
         if self.alarm_pos is not None:
             if self.getMazeDistance(my_pos, self.alarm_pos) <= 1:
                 self.alarm_pos = None
             else:
-                return self.get_best_action_towards(gameState, self.alarm_pos)
+                return self.astar_action(gameState, [self.alarm_pos])
 
-        # TOESTAND 3: PATROL (bewaak de middelste grensovergang)
+        # 3. PATROL: bewaak de middelste grensovergang
         central_border = self.border_crossings[len(self.border_crossings) // 2]
-        return self.get_best_action_towards(gameState, central_border)
+        return self.astar_action(gameState, [central_border])
