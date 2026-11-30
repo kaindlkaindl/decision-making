@@ -1,5 +1,7 @@
 """Team Vanguard V2 voor Pacman Capture The Flag."""
 
+from __future__ import annotations
+
 import heapq
 from captureAgents import CaptureAgent
 from game import Directions
@@ -82,20 +84,26 @@ class VanguardBaseAgent(CaptureAgent):
         mid_x = self.width // 2
         return pos[0] < mid_x if self.red else pos[0] >= mid_x
 
+    def is_reachable(self, pos1: tuple[int, int], pos2: tuple[int, int]) -> bool:
+        """Geeft True terug als er een geldig doolhofpad tussen pos1 en pos2 bestaat."""
+        return self.getMazeDistance(pos1, pos2) < 10000
+
     def astar_action(
         self,
         gameState,
         targets: list[tuple[int, int]],
         danger_costs: dict[tuple[int, int], float] | None = None,
     ) -> str:
-        """Geeft de eerste actie van het goedkoopste A*-pad naar targets."""
-        if not targets:
+        """Geeft de eerste actie van het goedkoopste A*-pad naar bereikbare targets."""
+        my_pos = gameState.getAgentPosition(self.index)
+        reachable_targets = [t for t in targets if self.is_reachable(my_pos, t)]
+        if not reachable_targets:
             return Directions.STOP
         if danger_costs is None:
             danger_costs = {}
 
-        start_pos = gameState.getAgentPosition(self.index)
-        target_set = set(targets)
+        start_pos = my_pos
+        target_set = set(reachable_targets)
         if start_pos in target_set:
             return Directions.STOP
 
@@ -110,7 +118,7 @@ class VanguardBaseAgent(CaptureAgent):
             return Directions.STOP
 
         def heuristic(pos: tuple[int, int]) -> int:
-            return min(self.getMazeDistance(pos, t) for t in targets)
+            return min(self.getMazeDistance(pos, t) for t in reachable_targets)
 
         pq: list[tuple[float, float, tuple[int, int], str]] = []
         best_g: dict[tuple[int, int], float] = {start_pos: 0.0}
@@ -135,16 +143,14 @@ class VanguardBaseAgent(CaptureAgent):
 
         return min(first_step_map.items(), key=lambda item: heuristic(item[0]))[1]
 
-
-class VanguardOffenseAgent(VanguardBaseAgent):
-    """Aanvalsagent met toestanden RETREAT, CAPSULE en COLLECT."""
-
-    def chooseAction(self, gameState) -> str:
-        """Kiest de aanvalsactie op basis van buit, gevaar en A*-paden."""
+    def choose_offense_action(self, gameState) -> str:
+        """Gedeelde aanvalslogica met toestanden CAPSULE, RETREAT en COLLECT."""
         my_pos = gameState.getAgentPosition(self.index)
         my_state = gameState.getAgentState(self.index)
-        food_list = self.getFood(gameState).asList()
-        capsules = self.getCapsules(gameState)
+        all_food = self.getFood(gameState).asList()
+        food_list = [f for f in all_food if self.is_reachable(my_pos, f)]
+        capsules = [c for c in self.getCapsules(gameState) if self.is_reachable(my_pos, c)]
+        reachable_borders = [b for b in self.border_crossings if self.is_reachable(my_pos, b)]
 
         opponents = [gameState.getAgentState(i) for i in self.getOpponents(gameState)]
         scary_ghosts = [
@@ -153,6 +159,7 @@ class VanguardOffenseAgent(VanguardBaseAgent):
             if not opp.isPacman
             and opp.getPosition() is not None
             and opp.scaredTimer <= 2
+            and self.is_reachable(my_pos, opp.getPosition())
         ]
 
         ghost_dist = min(
@@ -174,20 +181,27 @@ class VanguardOffenseAgent(VanguardBaseAgent):
                 if not self.is_home(cell):
                     danger_costs[cell] = danger_costs.get(cell, 0.0) + 80.0
 
+        # Als deze agent door muren niet bij stippen kan komen maar wel bij capsules
+        # (bv. de bovenbaan van bowlingCapture), pak dan die capsules voor het team.
+        if capsules and not food_list:
+            nearest_capsule = min(capsules, key=lambda c: self.getMazeDistance(my_pos, c))
+            return self.astar_action(gameState, [nearest_capsule], danger_costs)
+
         time_left = getattr(gameState.data, "timeleft", 1200)
         dist_to_border = min(
-            self.getMazeDistance(my_pos, b) for b in self.border_crossings
+            (self.getMazeDistance(my_pos, b) for b in reachable_borders),
+            default=0,
         )
 
         # 1. RETREAT: tijdig punten veiligstellen of vluchten bij gevaar
         should_retreat = (
             my_state.numCarrying >= 3
             or (my_state.numCarrying >= 1 and ghost_dist <= 4)
-            or len(food_list) <= 2
+            or len(all_food) <= 2
             or (time_left < dist_to_border * 2 + 10 and my_state.numCarrying > 0)
         )
-        if should_retreat and my_state.isPacman:
-            return self.astar_action(gameState, self.border_crossings, danger_costs)
+        if should_retreat and my_state.isPacman and reachable_borders:
+            return self.astar_action(gameState, reachable_borders, danger_costs)
 
         # 2. CAPSULE: pak krachtcapsule als het spook verder weg is
         if capsules and ghost_dist < 6:
@@ -198,7 +212,7 @@ class VanguardOffenseAgent(VanguardBaseAgent):
             if self.getMazeDistance(my_pos, nearest_capsule) < ghost_dist:
                 return self.astar_action(gameState, [nearest_capsule], danger_costs)
 
-        # 3. COLLECT: loop naar de dichtstbijzijnde stip
+        # 3. COLLECT: loop naar de dichtstbijzijnde bereikbare stip
         if food_list:
             nearest_food = min(
                 food_list,
@@ -206,41 +220,64 @@ class VanguardOffenseAgent(VanguardBaseAgent):
             )
             return self.astar_action(gameState, [nearest_food], danger_costs)
 
-        return self.astar_action(gameState, self.border_crossings, danger_costs)
+        if reachable_borders:
+            return self.astar_action(gameState, reachable_borders, danger_costs)
+        return Directions.STOP
+
+
+class VanguardOffenseAgent(VanguardBaseAgent):
+    """Aanvalsagent met toestanden CAPSULE, RETREAT en COLLECT."""
+
+    def chooseAction(self, gameState) -> str:
+        """Kiest de aanvalsactie op basis van buit, gevaar en A*-paden."""
+        return self.choose_offense_action(gameState)
 
 
 class VanguardDefenseAgent(VanguardBaseAgent):
-    """Verdedigingsagent met toestanden INTERCEPT, ALARM en PATROL."""
+    """Verdedigingsagent met toestanden INTERCEPT, ALARM, ASSIST en PATROL."""
 
     def registerInitialState(self, gameState) -> None:
-        """Slaat de eigen stippenvoorraad op voor het voedsel-alarm."""
+        """Slaat de eigen stippenvoorraad op en checkt of de aanvaller bij stippen kan."""
         super().registerInitialState(gameState)
         self.last_defending_food = set(self.getFoodYouAreDefending(gameState).asList())
         self.alarm_pos: tuple[int, int] | None = None
 
+        enemy_food = self.getFood(gameState).asList()
+        teammates = [i for i in self.getTeam(gameState) if i != self.index]
+        self.offense_isolated = False
+        if teammates and enemy_food:
+            mate_start = gameState.getAgentPosition(teammates[0])
+            self.offense_isolated = not any(
+                self.is_reachable(mate_start, f) for f in enemy_food
+            )
+
     def chooseAction(self, gameState) -> str:
-        """Onderschept indringers, controleert verdwenen stippen of patrouilleert."""
+        """Onderschept indringers, controleert alarm, helpt aanvallen of patrouilleert."""
         my_pos = gameState.getAgentPosition(self.index)
         my_state = gameState.getAgentState(self.index)
         defending_food = set(self.getFoodYouAreDefending(gameState).asList())
 
         missing_food = self.last_defending_food - defending_food
         if missing_food:
-            self.alarm_pos = min(
-                missing_food,
-                key=lambda p: self.getMazeDistance(my_pos, p),
-            )
+            reachable_missing = [p for p in missing_food if self.is_reachable(my_pos, p)]
+            if reachable_missing:
+                self.alarm_pos = min(
+                    reachable_missing,
+                    key=lambda p: self.getMazeDistance(my_pos, p),
+                )
         self.last_defending_food = defending_food
 
         opponents = [gameState.getAgentState(i) for i in self.getOpponents(gameState)]
         invaders = [
             opp.getPosition()
             for opp in opponents
-            if opp.isPacman and opp.getPosition() is not None
+            if opp.isPacman
+            and opp.getPosition() is not None
+            and self.is_reachable(my_pos, opp.getPosition())
         ]
 
         # 1. INTERCEPT: jaag op zichtbare indringer (of houd afstand als scared)
-        if invaders:
+        if invaders and (not self.offense_isolated or not my_state.isPacman):
             target_invader = min(
                 invaders,
                 key=lambda inv: self.getMazeDistance(my_pos, inv),
@@ -276,6 +313,11 @@ class VanguardDefenseAgent(VanguardBaseAgent):
 
             return self.astar_action(gameState, [target_invader])
 
+        # Op gescheiden kaarten (bv. bowlingCapture) kan de vaste aanvaller geen stippen
+        # bereiken en neemt de verdediger de aanval over zodra de eigen helft veilig is.
+        if self.offense_isolated:
+            return self.choose_offense_action(gameState)
+
         # 2. ALARM: onderzoek laatst verdwenen stip buiten zichtbereik
         if self.alarm_pos is not None:
             if self.getMazeDistance(my_pos, self.alarm_pos) <= 1:
@@ -283,6 +325,9 @@ class VanguardDefenseAgent(VanguardBaseAgent):
             else:
                 return self.astar_action(gameState, [self.alarm_pos])
 
-        # 3. PATROL: bewaak de middelste grensovergang
-        central_border = self.border_crossings[len(self.border_crossings) // 2]
-        return self.astar_action(gameState, [central_border])
+        # 3. PATROL: bewaak de middelste bereikbare grensovergang
+        reachable_borders = [b for b in self.border_crossings if self.is_reachable(my_pos, b)]
+        if reachable_borders:
+            central_border = reachable_borders[len(reachable_borders) // 2]
+            return self.astar_action(gameState, [central_border])
+        return Directions.STOP

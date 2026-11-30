@@ -1,139 +1,165 @@
-# Technisch Verslag: Pacman Capture The Flag (DM-E)
+# Technisch Verslag: Pacman Capture The Flag
 
-**Vak:** Decision Making (Minor Autonome Systemen, HvA / UvA)  
-**Opdracht:** DM-E: Rapport (eerste kans)  
-**Team:** Team Vanguard V2 (`VanguardTeamV2.py` / `myTeam.py`)  
+**Vak:** Decision Making, Minor Autonome Systemen HvA / UvA  
+**Opdracht:** DM-E Rapport  
+**Team:** Team Vanguard V2  
 **Auteur:** Matin  
 **Mede-auteur van de code:** Gabriel  
 **Datum:** 30 november 2026  
-**Python-versie:** >= 3.14 (getest op Python 3.14.3)
+**Python-versie:** >= 3.14
 
 ---
 
 ## 1. Probleemdefinitie
 
-In *Pacman Capture The Flag* (CTF) spelen twee teams van twee agents tegen elkaar op een tweedimensionaal doolhofrooster (rood links, blauw rechts). Op de eigen helft fungeert een agent als verdedigende geest; zodra hij de middenlijn oversteekt, wordt hij een aanvallende Pacman. Een wedstrijd duurt maximaal 1200 zetten (300 per agent) of eindigt zodra een team op 2 stippen na al het vijandelijke voedsel heeft veiliggesteld.
+Bij Pacman Capture The Flag spelen twee teams van twee agents tegen elkaar op een doolhof. Rood speelt links en blauw speelt rechts. Op de eigen helft is een agent een geest die verdedigt. Zodra hij naar de andere helft loopt, wordt hij een Pacman die stippen eet. Een potje duurt maximaal 1200 zetten. Het stopt eerder als een team bijna alle stippen van de tegenstander heeft binnengehaald.
 
-Het probleem is een multi-agent, zero-sum, gedeeltelijk waarneembaar beslissingsprobleem met vier agents en vijf discrete acties (`North`, `South`, `East`, `West`, `Stop`) (DeNero & Klein, 2014). De belangrijkste moeilijkheden zijn:
+Het is een spel met vier agents, waarbij de agents niet alles kunnen zien. Dat levert vier problemen op:
 
-1. **Gedeeltelijke waarneembaarheid (Fog of War):** Tegenstanders zijn alleen exact zichtbaar binnen een Manhattan-afstand van <= 5 stappen. Daarbuiten geeft de engine alleen een ruisachtige afstandsmeting met een foutmarge in [-6, +6].
-2. **Uitgestelde beloning:** Verzamelde stippen (`numCarrying`) tellen pas als punten zodra Pacman terugkeert naar de eigen helft. Wordt hij gepakt, dan respawnt hij op de startpositie en vallen alle gedragen stippen terug op het bord.
-3. **Doolhoftopologie en krachtcapsules:** Smalle doorgangen en doodlopende gangen (*dead-ends*) vergroten de kans om klemgezet te worden. Een krachtcapsule maakt vijandelijke geesten 40 beurten lang `scared`. Een bange geest die Pacman aanraakt respawnt zelf, waardoor de eigen helft tijdelijk open ligt.
-4. **Hardwarelimieten:** De toernooi-server draait op een Raspberry Pi (8 GB RAM) met maximaal 1,0 seconde rekentijd per zet (> 3,0 seconde is direct verlies) en 15 seconden opstarttijd, zonder achtergrond-multithreading.
+1. **Beperkt zicht:** Een tegenstander zien we alleen binnen 5 stappen. Verder weg krijgen we alleen een afstand met ruis van maximaal 6 stappen.
+2. **Pas punten bij thuiskomst:** Gegeten stippen tellen pas mee als Pacman terug is op de eigen helft. Wordt hij eerder gepakt, dan is alles kwijt.
+3. **Doolhof en capsules:** In doodlopende gangen kun je klemgezet worden. Een capsule maakt de geesten van de tegenstander 40 beurten lang bang. Een bange geest die Pacman aanraakt, begint weer op de startplek.
+4. **Tijdslimiet:** Elke zet mag maximaal 1 seconde duren op de Raspberry Pi. De opstart mag 15 seconden duren.
 
 ---
 
-## 2. Toelichting methodeselectie
+## 2. Keuze van de methode
 
-Voor dit probleem hebben wij vier aanpakken uit de lesstof naast elkaar gezet:
+We hebben de technieken uit de vier lesmodules Search, Multi-Agent, Probabilistiek en Reinforcement Learning vergeleken:
 
-| Methodiek | Voordelen | Nadelen | Keuze |
+| Methode | Voordeel | Nadeel | Keuze |
 | :--- | :--- | :--- | :--- |
-| **Minimax / Expectimax** | Modelleert directe interactie tussen agents. | Grote vertakkingsfactor (4 agents); buiten 5 stappen is positie onbekend en diep zoeken is te traag voor de Pi. | Niet gekozen |
-| **Q-Learning / MDP** | Leert gedrag zonder vaste regels. | Toestandsruimte is te groot en wisselt per layout (`RANDOM`), waardoor het beleid slecht generaliseert. | Niet gekozen |
-| **Lineaire Heuristiek (`heuristicTeam`)** | Snel en eenvoudig via feature-gewichten. | Blijft snel hangen in lokale optima en gaat oscilleren bij gelijke scores. | Sparringpartner |
-| **FSM + A* + Dead-End Detectie (`VanguardTeamV2`)** | Snel (~1 ms/zet), loopt om spoken heen via A*, vermijdt doodlopende gangen en blijft goed uitlegbaar. | Geen Bayesiaanse schatting voor tegenstanders buiten zichtbereik van 5 stappen. | **Gekozen** |
+| **Minimax / Expectimax** | Houdt rekening met de zetten van de tegenstander. | Met vier agents groeit de zoekboom te snel. Verder dan 5 stappen is de positie ook onbekend. | Niet gekozen |
+| **MDP / Q-learning** | Leert zelf een beleid uit beloningen. | De toestandsruimte is te groot en wisselt per kaart. | Niet gekozen |
+| **Bayesiaanse filtering** | Schat de positie van tegenstanders buiten 5 stappen uit ruismetingen. | Kost extra rekentijd per zet op elke cel en voegt minder toe zolang het voedsel-alarm indringers meldt. | Niet gekozen |
+| **Lineaire heuristiek** | Snel en eenvoudig via gewichten. | Blijft hangen bij gelijke scores. | Alleen als tegenstander |
+| **Toestandsmachine met A* en doodlopende gangen** | Snel, loopt om geesten heen en volgt vaste, controleerbare regels. | Houdt geen kansverdeling bij voor tegenstanders buiten beeld. | **Gekozen** |
 
-Wij hebben gekozen voor een rolgescheiden Finite State Machine (FSM) (Russell & Norvig, 2020) gecombineerd met A*-padplanning (`f(n) = g(n) + h(n)`), vooraf berekende dead-end detectie en een voedsel-alarm op basis van verdwenen stippen.
+We kozen voor een rolgescheiden toestandsmachine met A*. Een aanvaller haalt stippen en een verdediger beschermt onze helft.
 
-In onze eerste versie (`VanguardTeam.py`) gebruikten wij 1-stap lookahead op `getMazeDistance`. In V2 is dat vervangen door A* met strafkosten rond spoken, zodat Pacman automatisch een alternatieve grensovergang kiest als een geest de kortste route blokkeert. Ter vergelijking bouwden wij ook een uitgebreidere variant (`ApexPredators.py`) met een volledige Bayesiaanse `BeliefTracker`. Voor het eindproduct kozen wij bewust voor `VanguardTeamV2`, omdat het ruim binnen de 1,0 s tijdslimiet blijft, stabiel wint van de baseline en goed uit te leggen is tijdens het replay-assessment.
-
----
-
-## 3. Toelichting implementatie
-
-De uiteindelijke code staat in `pacman-competition-3-master/myTeam.py` (gelijk aan `VanguardTeamV2.py`) en bestaat uit drie klassen: `VanguardBaseAgent`, `VanguardOffenseAgent` en `VanguardDefenseAgent`.
-
-### 3.1 Basis, dead-end detectie en A*-navigatie (`VanguardBaseAgent`)
-In `registerInitialState` bepaalt elke agent eenmalig de grenslijnen (`home_x`, `enemy_x`), alle open grensovergangen (`border_crossings`) en de directe buren per vrije cel (`self.neighbors`). Daarna roept hij `_find_dead_ends()` aan: alle knopen met graad <= 1 worden iteratief afgepeld, zodat alle doodlopende gangen in `self.dead_ends` staan opgeslagen.
-
-De methode `astar_action(gameState, targets, danger_costs)` zoekt met een priority queue (`heapq`) het goedkoopste pad naar het dichtstbijzijnde doel in `targets`:
-- `g(n)` is de som van de stapkosten (`1.0 + danger_costs.get(nxt, 0.0)` per bezocht vakje);
-- `h(n)` is `min(getMazeDistance(nxt, t) for t in targets)`, wat een toelaatbare heuristiek is omdat het de echte doolhofafstand zonder strafkosten geeft.
-De functie geeft de eerste stap van dat pad terug. Als alle buurvakjes onbereikbaar lijken, valt hij terug op de buur met de kleinste `getMazeDistance`.
-
-### 3.2 Aanvalsagent (`VanguardOffenseAgent`)
-De aanvaller maakt eerst een strafkostenkaart (`danger_costs`) voor zichtbare, gevaarlijke spoken (`scaredTimer <= 2`, omdat een spook dat bijna niet meer bang is direct weer gevaar oplevert). Het vakje van het spook krijgt `+1000`, afstand 1 krijgt `+200` en afstand 2 krijgt `+30`. Zodra een spook binnen `<= 6` stappen is, krijgen alle vijandelijke vakjes in `self.dead_ends` `+80` extra strafkost. Daarna kiest de aanvaller uit drie toestanden:
-
-1. **RETREAT:** Actief zodra Pacman `numCarrying >= 3` stippen draagt, `numCarrying >= 1` heeft bij een spook binnen afstand 4, er nog maximaal 2 stippen liggen, of de tijd bijna op is (`time_left < dist_to_border * 2 + 10` bij `numCarrying > 0`). A* krijgt alle `self.border_crossings` als doel, waardoor Pacman automatisch naar de veiligste open doorgang loopt.
-2. **CAPSULE:** Als er een spook binnen 6 stappen is en een krachtcapsule dichterbij ligt dan dat spook, plant A* een pad naar de capsule.
-3. **COLLECT:** In alle andere gevallen plant A* het goedkoopste pad naar de dichtstbijzijnde stip in `food_list`.
-
-### 3.3 Verdedigingsagent (`VanguardDefenseAgent`)
-De verdediger blijft op de eigen helft en heeft ook drie toestanden:
-
-1. **INTERCEPT:** Als er een vijandelijke Pacman zichtbaar is, wordt `alarm_pos` gewist en achtervolgt de verdediger hem via A*. Is de verdediger zelf `scared` (`scaredTimer > 0`), dan blijft hij op de eigen helft (`is_home(nxt)`) en kiest hij de zet die `-abs(dist - 2.5)` maximaliseert voor `dist >= 2`. Zo hindert hij de aanvaller op 2 tot 3 stappen afstand zonder opgegeten te worden.
-2. **ALARM:** Elke beurt vergelijkt de verdediger zijn huidige stippenvoorraad met `self.last_defending_food`. Verdwijnt er een stip buiten het zichtveld, dan wordt `self.alarm_pos` op die plek gezet en loopt hij daarheen tot afstand `<= 1`.
-3. **PATROL:** Zonder indringers en zonder alarm bewaakt hij de middelste grensovergang (`border_crossings[len // 2]`).
+De eerste versies keken maar één stap vooruit. Die liepen vast zodra een geest de kortste route blokkeerde. In versie 2 hebben we dat vervangen door A* met extra kosten rond geesten en in doodlopende gangen. Pacman kiest zo zelf een veilige omweg terwijl elke beslissing direct volgt uit de huidige toestand en de berekende padkosten.
 
 ---
 
-## 4. Kwantitatieve analyse van resultaten
+## 3. Uitleg van de code
 
-Alle benchmarks zijn gedraaid onder Python 3.14.3 met `benchmark.py --swap` (elk team speelt zowel Rood als Blauw).
+De code staat in `eindopdracht/myTeam.py`. Het bestand heeft drie klassen: `VanguardBaseAgent`, `VanguardOffenseAgent` en `VanguardDefenseAgent`.
 
-### 4.1 Resultaten `VanguardTeamV2` op de 5 hoofdborden tegen `baselineTeam`
+### 3.1 Basis en A*
 
-| Layout | Potjes | W - L - T | Winrate | Gem. Score | Min / Max Score | Gem. CPU-tijd / potje |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `defaultCapture` | 2 | 2 - 0 - 0 | 100,0% | +13,00 | +8 / +18 | 0,72 s |
-| `alleyCapture` | 2 | 2 - 0 - 0 | 100,0% | +3,50 | +3 / +4 | 0,77 s |
-| `officeCapture` | 2 | 2 - 0 - 0 | 100,0% | +31,00 | +30 / +32 | 1,36 s |
-| `distantCapture` | 2 | 2 - 0 - 0 | 100,0% | +16,00 | +15 / +17 | 0,98 s |
-| `bloxCapture` | 2 | 2 - 0 - 0 | 100,0% | +20,00 | +13 / +27 | 0,61 s |
+Aan het begin van het spel bepaalt elke agent de grens, de gangen over de grens en de buren van elk vakje. Daarna zoekt `_find_dead_ends` alle doodlopende gangen. Dat gaat door steeds vakjes weg te halen die nog maar één buur hebben. Wat zo wegvalt, is een doodlopende gang.
 
-### 4.2 Bredere benchmarks en vergelijking met andere teams
+Sommige kaarten hebben stukken die door muren zijn afgesloten. Met `is_reachable` laten we doelen in zo'n stuk links liggen.
 
-| Matchup | Layouts | Potjes | W - L - T | Winrate | Gem. Score | Gem. zetten | Fouten / Timeouts |
+`astar_action` zoekt de goedkoopste route naar een bereikbaar doel in `T`. De functie gebruikt deze formules:
+
+```text
+f(n)  = g(n) + h(n)
+g(n') = g(n) + 1.0 + danger_costs(n')
+h(n)  = min_{t in T} getMazeDistance(n, t)
+```
+
+Hier is `g` de totale kost tot vakje `n`. Een stap naar een volgend vakje `n'` kost altijd 1 plus de gevaarkosten. De schatting `h` is de kortste afstand in het doolhof naar het dichtstbijzijnde doel. Gevaarkosten zijn altijd 0 of hoger, dus elke echte stap kost minstens 1. Daardoor is de schatting `h` nooit hoger dan de echte resterende kosten en vindt A* altijd het goedkoopste pad.
+
+### 3.2 Aanvaller
+
+De aanvaller maakt eerst een kaart met gevaarkosten. Een zichtbare geest krijgt 1000 op zijn eigen vakje, 200 op de vakjes ernaast en 30 twee stappen verder. Is een geest binnen 6 stappen, dan krijgen ook alle doodlopende gangen 80 extra.
+
+De aanvaller heeft drie toestanden:
+
+1. **Terugkeren:** Hij gaat naar huis als hij 3 stippen of meer draagt, als hij een stip draagt en een geest binnen 4 stappen is, als er nog maar 2 stippen over zijn of als de tijd bijna op is. Hij kiest dan de veiligste doorgang.
+2. **Capsule:** Als een geest binnen 6 stappen is en de capsule dichterbij ligt dan de geest, gaat hij naar de capsule.
+3. **Verzamelen:** In alle andere gevallen gaat hij naar de dichtstbijzijnde stip.
+
+Kan de aanvaller door muren niet bij stippen komen, maar wel bij capsules, dan pakt hij die capsules. Dit gebeurt op `bowlingCapture`.
+
+### 3.3 Verdediger
+
+Bij de start kijkt de verdediger of de aanvaller bij vijandelijke stippen kan komen. Daarna kiest hij elke zet de eerste regel die past:
+
+1. **Indringer pakken:** Zit er een Pacman van de tegenstander op onze helft in beeld, dan loopt de verdediger daar met A* achteraan. Is de verdediger zelf bang, dan houdt hij 2 tot 3 stappen afstand. Zo wordt hij niet opgegeten.
+2. **Aanvallen:** Kan de aanvaller geen stippen bereiken, dan valt de verdediger aan als er geen indringer is.
+3. **Alarm:** Verdwijnt er een stip van onze helft zonder dat we het zien, dan loopt hij naar die plek.
+4. **Wachten:** Anders staat hij bij de middelste doorgang over de grens.
+
+---
+
+## 4. Resultaten
+
+Alle tests zijn gedraaid met Python 3.14.3 en `benchmark.py --swap -c`. Elk team speelt per kaart zowel rood als blauw. Crashes en te trage zetten worden meegeteld. Alle tijden zijn gemeten over alle 20 potjes per hoofdkaart.
+
+### 4.1 Versie 2 op de vijf hoofdkaarten tegen `baselineTeam`
+
+| Kaart | Potjes | W - L - G | Winst | Gem. score | Min / Max | Max. starttijd | Gem. tijd / zet | Max. tijd / zet |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `defaultCapture` | 20 | 20 - 0 - 0 | 100,0% | +10,95 | +7 / +18 | 79,3 ms | 0,16 ms | 5,76 ms |
+| `alleyCapture` | 20 | 20 - 0 - 0 | 100,0% | +6,35 | +3 / +11 | 68,0 ms | 0,16 ms | 2,64 ms |
+| `officeCapture` | 20 | 20 - 0 - 0 | 100,0% | +26,40 | +14 / +38 | 266,0 ms | 0,24 ms | 1,54 ms |
+| `distantCapture` | 20 | 20 - 0 - 0 | 100,0% | +10,65 | +3 / +18 | 130,8 ms | 0,22 ms | 6,70 ms |
+| `bloxCapture` | 20 | 20 - 0 - 0 | 100,0% | +26,00 | +10 / +37 | 39,7 ms | 0,14 ms | 0,97 ms |
+
+W staat voor winst, L voor verlies en G voor gelijkspel.
+
+### 4.2 Vergelijking van de drie iteraties
+
+`FIXED_20` zijn alle 20 vaste kaarten met stippen. De lege testkaart `testCapture` hebben we weggelaten.
+
+| Iteratie / Wedstrijd | Kaarten | Potjes | W - L - G | Winst | Gem. score | Gem. zetten | Crashes / Timeouts |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `VanguardTeamV2` vs `baselineTeam` | `RANDOM` | 16 | 16 - 0 - 0 | 100,0% | +13,38 | 1200,0 | 0 / 0 |
-| `VanguardTeamV2` vs `baselineTeam` | `ALL` (alle vaste) | 16 | 14 - 0 - 2 | 87,5% | +14,62 | 1179,1 | 0 / 0 |
-| `VanguardTeamV2` vs `heuristicTeam` | `ALL` (alle vaste) | 16 | 10 - 2 - 4 | 62,5% | +4,69 | 1188,8 | 0 / 0 |
-| `ApexPredators` vs `baselineTeam` | `ALL` (alle vaste) | 16 | 16 - 0 - 0 | 100,0% | +23,06 | 826,4 | 0 / 0 |
+| Iteratie 1: `heuristicTeam` tegen `baselineTeam` | `FIXED_20` | 40 | 28 - 4 - 8 | 70,0% | +15,80 | 1115,7 | 0 / 0 |
+| Iteratie 2: `VanguardTeam` versie 1 tegen `baselineTeam` | `FIXED_20` | 40 | 36 - 0 - 4 | 90,0% | +13,22 | 1143,6 | 0 / 0 |
+| **Iteratie 3: `VanguardTeamV2` tegen `baselineTeam`** | **`FIXED_20`** | **200** | **194 - 1 - 5** | **97,0%** | **+17,71** | **1096,2** | **0 / 0** |
+| **Iteratie 3: `VanguardTeamV2` tegen `baselineTeam`** | **`RANDOM`** | **200** | **198 - 2 - 0** | **99,0%** | **+15,07** | **1197,2** | **0 / 0** |
+| Iteratie 2: `VanguardTeam` versie 1 tegen `heuristicTeam` | `FIXED_20` | 40 | 10 - 5 - 25 | 25,0% | +2,67 | 1156,3 | 0 / 0 |
+| **Iteratie 3: `VanguardTeamV2` tegen `heuristicTeam`** | **`FIXED_20`** | **40** | **27 - 6 - 7** | **67,5%** | **+4,12** | **1099,0** | **0 / 0** |
+| **Iteratie 3: `VanguardTeamV2` tegen `heuristicTeam`** | **`RANDOM`** | **40** | **29 - 5 - 6** | **72,5%** | **+4,17** | **1200,0** | **0 / 0** |
 
-### 4.3 Wat de cijfers laten zien
-De CPU-tijd per volledig potje ligt tussen 0,61 s en 1,57 s (~1 ms per zet), ruim onder de limiet van 1,0 s per zet. De toevoeging van A* en dead-end detectie in V2 gaf vooral winst op smalle kaarten: op `officeCapture` steeg de gemiddelde score van +4,50 (in V1) naar +31,00, en tegen `heuristicTeam` ging de winrate van 18,8% omhoog naar 62,5%. De 2 resterende gelijke spelen op `ALL` laten zien dat het team nog punten laat liggen als tegenstanders zich buiten het zichtveld van 5 stappen ophouden.
+### 4.3 Wat we zien
 
----
+De opstart duurt hooguit 0,27 seconde en een zet duurt gemiddeld 0,14 tot 0,24 milliseconde. De langste zet over alle 100 hoofdkaart-potjes duurde 6,70 milliseconde. Dat is ver onder de limiet van 1 seconde.
 
-## 5. Kwalitatieve analyse van resultaten
+Versie 2 wint op alle vijf hoofdkaarten elk potje. Over 400 potjes tegen `baselineTeam` is de winst 98,0%, zonder crashes of timeouts.
 
-De behaalde scores sluiten direct aan op de keuzes in de code. Omdat `VanguardOffenseAgent` al bij 3 stippen terugkeert naar `border_crossings`, levert hij regelmatig kleine hoeveelheden punten in voordat een verdediger hem inhaalt (te zien in Figuur 2 op `bloxCapture`, eindscore +22). Tegelijkertijd vangt het voedsel-alarm (`alarm_pos`) indringers op die via een andere route binnensluipen.
-
-Op kaarten met smalle gangen zoals `officeCapture` (Figuur 3, eindscore +24) liep V1 met 1-stap lookahead vaak vast tegenover een verdedigende geest. Door `_find_dead_ends()` en de `+80` strafkost mijdt Pacman doodlopende gangen zodra er gevaar in de buurt is, terwijl A* automatisch een andere grensovergang kiest. Wanneer de eigen verdediger `scared` is, voorkomt de 2,5-stappen buffer dat hij wordt opgegeten en 40 beurten lang uit het spel ligt.
-
-Het verschil met `ApexPredators` (Figuur 4, 100% op `ALL` in gemiddeld 826,4 zetten) zit vooral in de afwezigheid van Bayesiaanse positie-inschatting: `VanguardTeamV2` reageert alleen op geesten binnen 5 stappen, wat op enkele vaste layouts uit `ALL` nog tot een gelijkspel leidt.
+Het grootste verschil met versie 1 zien we tegen `heuristicTeam`. Versie 1 speelde 25 van de 40 potjes gelijk. Versie 2 wint 67,5% op de vaste kaarten en 72,5% op willekeurige kaarten.
 
 ---
 
-## 6. Tussentijdse testruns en competitiedeelname
+## 5. Analyse van het gedrag
 
-Voor de OneDrive-testserver en lokale validatie zijn vijf variaties getest:
-1. `heuristicTeam.py`: lineaire feature-evaluator als sparringpartner.
-2. `simpleTeam.py`: eerste FSM-opzet (`RETREAT`, `COLLECT`, `PATROL`).
-3. `VanguardTeam.py`: V1 van het FSM-team zonder A* en dead-end detectie.
-4. `VanguardTeamV2.py` / `myTeam.py`: definitieve V2 met A* (`astar_action`) en dead-end detectie (`_find_dead_ends`).
-5. `ApexPredators.py`: uitgebreide testvariant met Bayesiaanse filtering voor vergelijking op de testserver.
+De scores komen direct uit de keuzes in de code. In figuur 1 op `defaultCapture` staat de score al op 3 en steekt de gele aanvaller via het midden opnieuw de grens over, terwijl de oranje verdediger direct naast hem de grens bewaakt.
 
-### 6.1 Screenshots van tussentijdse testruns
+De aanvaller gaat al terug naar huis bij 3 stippen. Hij scoort daardoor vaak kleine aantallen voordat een verdediger hem inhaalt. In figuur 2 op `bloxCapture` staat de score op `TIME: 900` al op 13; beide rode agents zijn terug op eigen helft, waarbij de bovenste agent net heeft gescoord en de onderste het midden bewaakt.
 
-![Testrun 1: VanguardTeamV2 vs baselineTeam op defaultCapture](screenshots/run1_vanguard_defaultCapture.png)
-*Figuur 1: Testrun van `VanguardTeamV2` (rood) tegen `baselineTeam` (blauw) op `defaultCapture` (eindscore +8).*
+Op `officeCapture` in figuur 3 liep versie 1 vaak vast in een kamer. In versie 2 krijgen doodlopende gangen extra kosten zodra er gevaar is. Op het plaatje blijft de gele Pacman in de open middengang buiten de diepe kamers, terwijl de oranje verdediger in het midden de doorgang bewaakt.
 
-![Testrun 2: VanguardTeamV2 vs baselineTeam op bloxCapture](screenshots/run2_vanguard_bloxCapture.png)
-*Figuur 2: Testrun van `VanguardTeamV2` (rood) tegen `baselineTeam` (blauw) op `bloxCapture` (eindscore +22).*
-
-![Testrun 3: VanguardTeamV2 vs baselineTeam op officeCapture](screenshots/run3_vanguard_officeCapture.png)
-*Figuur 3: Testrun van `VanguardTeamV2` (rood) tegen `baselineTeam` (blauw) op `officeCapture` (eindscore +24).*
-
-![Testrun 4: ApexPredators vs baselineTeam op defaultCapture](screenshots/run4_apexpredators_defaultCapture.png)
-*Figuur 4: Testrun van `ApexPredators` (rood) tegen `baselineTeam` (blauw) op `defaultCapture` (eindscore +10).*
+Is onze eigen verdediger bang, dan houdt hij 2 tot 3 stappen afstand. Zo wordt hij niet opgegeten, hoeft hij niet terug naar de startplek en blijft onze helft verdedigd. Op `bowlingCapture` pakt de aanvaller de capsules in zijn eigen stuk en haalt de verdediger de stippen op.
 
 ---
 
-## 7. Bronvermelding (APA)
+## 6. Testruns
 
-- DeNero, J., & Klein, D. (2014). *The Pac-Man Projects: Multi-Agent Capture the Flag* [Software en opdrachtbeschrijving]. University of California, Berkeley. https://inst.eecs.berkeley.edu/~cs188/
-- Hogeschool van Amsterdam & Universiteit van Amsterdam. (2026). *Decision Making: Contest handleiding en Pacman Capture The Flag template (`pacman-competition-3`)* [Cursusmateriaal]. Minor Autonome Systemen.
-- Russell, S., & Norvig, P. (2020). *Artificial Intelligence: A Modern Approach* (4e ed.). Pearson.
-- Van Rossum, G., Warsaw, B., & Coghlan, N. (2001). *PEP 8 – Style Guide for Python Code*. Python Software Foundation. https://peps.python.org/pep-0008/
+We hebben drie ontwikkelstappen getest:
+
+1. `heuristicTeam.py`: iteratie 1 met gewogen regels, ook gebruikt als tegenstander.
+2. `VanguardTeam.py`: iteratie 2, toestandsmachine zonder A* en zonder doodlopende gangen.
+3. `VanguardTeamV2.py` en `myTeam.py`: iteratie 3 met A*, doodlopende gangen en het overnemen van de aanval op gescheiden kaarten.
+
+### 6.1 Screenshots van `VanguardTeamV2`
+
+![Testrun 1 op defaultCapture](screenshots/run1_vanguard_defaultCapture.png)
+*Figuur 1: `VanguardTeamV2` in het rood tegen `baselineTeam` in het blauw op `defaultCapture` bij `TIME: 940` en `SCORE: 3`.*
+
+![Testrun 2 op bloxCapture](screenshots/run2_vanguard_bloxCapture.png)
+*Figuur 2: `VanguardTeamV2` in het rood tegen `baselineTeam` in het blauw op `bloxCapture` bij `TIME: 900` en `SCORE: 13`.*
+
+![Testrun 3 op officeCapture](screenshots/run3_vanguard_officeCapture.png)
+*Figuur 3: `VanguardTeamV2` in het rood tegen `baselineTeam` in het blauw op `officeCapture` bij `TIME: 920` en `SCORE: 3`.*
+
+---
+
+## 7. Bronnen
+
+- DeNero, J., & Klein, D., 2014. *The Pac-Man Projects: Multi-Agent Capture the Flag*. University of California, Berkeley. https://inst.eecs.berkeley.edu/~cs188/
+- Hart, P. E., Nilsson, N. J., & Raphael, B., 1968. A formal basis for the heuristic determination of minimum cost paths. *IEEE Transactions on Systems Science and Cybernetics*, 4, 100–107. https://doi.org/10.1109/TSSC.1968.300136
+- Hogeschool van Amsterdam & Universiteit van Amsterdam, 2026. *Decision Making: Contest handleiding en Pacman Capture The Flag template*. Minor Autonome Systemen.
+- Russell, S., & Norvig, P., 2020. *Artificial Intelligence: A Modern Approach*. Pearson.

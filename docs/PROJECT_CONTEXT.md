@@ -8,7 +8,7 @@ Dit document geeft de volledige context van het project voor **teamgenoten (Mati
 
 - **Vak:** Decision Making (Minor Autonome Systemen — HvA / UvA)
 - **Doel:** Een sterk én goed uitlegbaar autonoom Pacman Capture The Flag team bouwen in `eindopdracht/myTeam.py` + bijbehorend technisch verslag (`docs/Verslag_Pacman_Contest_DM_E.md`).
-- **Gekozen inleverteam:** **Team Vanguard V2** (`eindopdracht/myTeam.py`) — bewuste balans tussen sterke prestaties (A*-padplanning + dead-end detectie + food-alarm) en volledige uitlegbaarheid tijdens het mondeling assessment (i.p.v. het complexere `ApexPredators.py`).
+- **Gekozen inleverteam:** **Team Vanguard V2** (`eindopdracht/myTeam.py`) — bewuste balans tussen sterke prestaties (A*-padplanning + dead-end detectie + food-alarm + isolatie-overname) en volledige uitlegbaarheid tijdens het mondeling assessment.
 - **Mappenstructuur:**
   - `eindopdracht/` — actieve werkmap voor het eindproject (`myTeam.py` is het inleverbestand).
   - `tussenopdrachten/` — eerdere deelopdrachten (`search-3.12/`, `multiagent-3.12/`, `reinforcement-3.12/`).
@@ -24,9 +24,8 @@ Dit document geeft de volledige context van het project voor **teamgenoten (Mati
 | `myTeam.py` | **Hoofdbestand (inleverbestand)** — Team Vanguard V2 | **Ja** |
 | `baselineTeam.py` | Standaard contest-baseline (verplicht 100% winrate tegen halen) | Nee |
 | `heuristicTeam.py` | Sparringpartner: feature-based reflex/evaluatieteam | Nee (referentie) |
-| `simpleTeam.py` | Sparringpartner: simpele Finite State Machine | Nee (referentie) |
-| `ApexPredators.py` | Alternatief/complexer experiment (Bayes + topology) | Nee (referentie) |
-| `experiments/` | Overige oude experimenten (`VanguardTeam.py`, `VanguardTeamV2.py`, `myTeam_minimax_v7.py`, `apexTeam.py`) | Nee |
+| `VanguardTeam.py` | Eerdere iteratie (V1): FSM op 1-stap `getMazeDistance` | Nee (referentie) |
+| `VanguardTeamV2.py` | Identieke kopie van `myTeam.py` (Team Vanguard V2) | Synchroon met `myTeam.py` |
 | `benchmark.py` | **Snelle parallelle headless testrunner** (`delay_step=0`, multiprocessing) | Indien nodig |
 | `gui_launcher.py` / `../Start_GUI.bat` | Visuele Tkinter-launcher om losse potjes live te bekijken | Nee |
 | `capture.py`, `game.py`, `captureAgents.py`, `distanceCalculator.py`, `layout.py` | Contest-engine en hulpfuncties | **Niet aanpassen** |
@@ -53,31 +52,23 @@ Zie ook `OPDRACHT_RUBRIC_EN_EISEN.md` en `pacman-competition-3-master/README.md`
 
 ---
 
-## 4. Architectuur van `myTeam.py` (Team ApexPredators)
+## 4. Architectuur van `myTeam.py` (Team Vanguard V2)
 
-`myTeam.py` bestaat uit vier hoofdonderdelen:
+`myTeam.py` bestaat uit drie hoofdklassen:
 
-1. **`MazeAnalyzer` (eenmalig in `registerInitialState`)**
-   - Bouwt het vrije-cellen graph (`cells`, `nbrs`).
-   - **Cul-de-sac / Dead-end pruning (`_prune`):** Pellt cellen met graad <= 1 weg en slaat per doodlopende gangcel de ingang (`gate`) en diepte (`depth`) op.
-   - **`dijkstra(start, extra_cost)`:** Berekent kortste paden waarbij elk bezocht vakje `1.0 + extra_cost.get(n, 0.0)` kost.
+1. **`VanguardBaseAgent` (eenmalig in `registerInitialState` + gedeelde navigatie)**
+   - Bouwt de vrije-cellen graaf (`neighbors`) en bepaalt alle open grensovergangen (`border_crossings`).
+   - **Dead-end pruning (`_find_dead_ends`):** Pelt knopen met graad `<= 1` iteratief af en slaat doodlopende gangen op in `self.dead_ends`.
+   - **`is_reachable(pos1, pos2)`:** Controleert of `getMazeDistance(pos1, pos2) < 10000` om afgescheiden kaartgebieden (zoals `bowlingCapture`) veilig af te vangen.
+   - **`astar_action(gameState, targets, danger_costs)`:** Plant via een priority queue (`heapq`) het goedkoopste pad met `f(n) = g(n) + h(n)`, waarbij elke stap `1.0 + danger_costs.get(nxt, 0.0)` kost en `h(n)` de kortste `getMazeDistance` naar een bereikbaar doel is.
+   - **`choose_offense_action(gameState)`:** Bouwt strafkosten rond zichtbare spoken (`+1000`, `+200`, `+30`) en in `dead_ends` (`+80` zodra `ghost_dist <= 6`), pakt capsules als de agent afgesloten is van stippen, en kiest anders tussen `RETREAT`, `CAPSULE` en `COLLECT`.
 
-2. **`BeliefTracker` (Bayesiaanse filter per tegenstander)**
-   - Houdt een kansverdeling `self.p` bij over alle mogelijke posities van elke tegenstander.
-   - **`elapse()`:** Verspreidt kansmassa naar aangrenzende cellen + blijven staan.
-   - **`observe(...)`:** Zet exacte positie (`p = 1.0`) als de tegenstander zichtbaar is; filtert anders alle cellen binnen `SIGHT = 5` van teamgenoten weg en weegt met `gameState.getDistanceProb(...)`.
-   - **Inbreker-alarm (`update_info`):** Als een eigen verdedigde stip verdwijnt (`eaten`), wordt de meest waarschijnlijke tegenstander direct op die cel vastgezet (`set_point`) en wordt `alarm_pos` gezet.
+2. **`VanguardOffenseAgent`**
+   - Voert elke beurt `choose_offense_action(gameState)` uit om stippen te verzamelen en bij `numCarrying >= 3` (of gevaar op afstand `<= 4`) veilig terug te keren naar de veiligste grensovergang.
 
-3. **`ApexBaseAgent` (gedeelde logica & coördinatie)**
-   - Gedeeld blackboard via class-attributen `ApexBaseAgent.scare_end` (globale capsule-timer) en `ApexBaseAgent.targets` (voorkomt dat beide agents hetzelfde voedsel kiezen).
-   - **`get_threats`:** Zichtbare gevaarlijke ghosts krijgen gewicht `1.0`; geschatte ghosts (`conf >= 0.3` op vijandelijk terrein, als `scared_left <= 6`) krijgen gewicht `0.6`.
-   - **`build_cost`:** Zet strafkosten op vijandelijke vakjes rond spoken (`0/1: 1000.0`, `2: 60.0`, `3: 20.0`, `4: 6.0`) en `+600.0 * w` in doodlopende gangen wanneer het spook eerder bij de `gate` kan zijn dan wij eruit zijn (`dist(g, gate) <= dist(me, gate) + 2 * depth + 1`).
-   - **`attack`:** Kiest tussen naar huis terugkeren (`carrying >= limit`, `dg <= 6`, `dg_est <= 4`, `len(food) <= 2`, of bijna geen zetten over), capsule pakken bij gevaar, of voedsel kiezen met `goal commitment` (`-3.0` bonus voor `current_target`).
-   - **`defend`:** Jaagt op zichtbare indringers (`greedy_action` met `home_only=True`), blokkeert bij `scaredTimer > 0` op ~2.5 stappen afstand (`scared_block`), volgt hoge belief-massa (`best_mass >= 0.5`) of `alarm_pos` (`alarm_age < 25`), en patrouilleert anders bij de meest waarschijnlijke `border_crossings`.
-
-4. **`OffensiveAgent` & `DefensiveAgent`**
-   - `OffensiveAgent` draait altijd `attack()`.
-   - `DefensiveAgent` draait normaal `defend()`, maar schakelt naar `attack(partner_mode=True)` als we achterstaan in de laatste 90 rondes (`score < 0 and moves_left <= 90 and not invader_visible`), en schakelt terug zodra we voor/gelijk staan en hij terug op eigen helft is.
+3. **`VanguardDefenseAgent`**
+   - Controleert in `registerInitialState` eenmalig of de vaste aanvaller vanaf de start bij vijandelijke stippen kan komen (`self.offense_isolated`).
+   - Kiest per beurt in volgorde uit: `INTERCEPT` (jaagt op zichtbare indringers, of schaduwt op ~2.5 stappen afstand als `scaredTimer > 0`), isolatie-overname (`choose_offense_action` op gescheiden kaarten zoals `bowlingCapture`), `ALARM` (onderzoekt verdwenen verdedigde stippen via `alarm_pos`), en `PATROL` (bewaakt de middelste bereikbare grensovergang).
 
 ---
 
