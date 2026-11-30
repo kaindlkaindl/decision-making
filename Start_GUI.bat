@@ -1,3 +1,3 @@
 @echo off
-cd /d "%~dp0\pacman-competition-3-master"
+cd /d "%~dp0\eindopdracht"
 start "" python gui_launcher.py

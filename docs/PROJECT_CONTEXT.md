@@ -1,4 +1,4 @@
-# Projectcontext: Pacman Capture The Flag — Team ApexPredators
+# Projectcontext: Pacman Capture The Flag — Team Vanguard
 
 Dit document geeft de volledige context van het project voor **teamgenoten (Matin & Gabriel)** én voor **AI-assistenten in nieuwe chats**, zodat iedereen direct snapt hoe de codebase werkt, wat de eisen zijn en hoe we snel kunnen testen.
 
@@ -7,26 +7,28 @@ Dit document geeft de volledige context van het project voor **teamgenoten (Mati
 ## 1. Overzicht & Doel
 
 - **Vak:** Decision Making (Minor Autonome Systemen — HvA / UvA)
-- **Doel:** Een zo sterk mogelijk autonoom Pacman Capture The Flag team bouwen in `pacman-competition-3-master/myTeam.py` + bijbehorend technisch verslag (`Verslag_Pacman_Contest_DM_E.md`).
-- **Actieve werkmap:** `pacman-competition-3-master/`
-  - De mappen `search-3.12/`, `multiagent-3.12/`, `reinforcement-3.12/` zijn eerdere deelopdrachten.
-  - `pacman-contest/` is een oudere kopie van het template.
-  - **Alle nieuwe code en tests horen in `pacman-competition-3-master/`.**
+- **Doel:** Een sterk én goed uitlegbaar autonoom Pacman Capture The Flag team bouwen in `eindopdracht/myTeam.py` + bijbehorend technisch verslag (`docs/Verslag_Pacman_Contest_DM_E.md`).
+- **Gekozen inleverteam:** **Team Vanguard V2** (`eindopdracht/myTeam.py`) — bewuste balans tussen sterke prestaties (A*-padplanning + dead-end detectie + food-alarm) en volledige uitlegbaarheid tijdens het mondeling assessment (i.p.v. het complexere `ApexPredators.py`).
+- **Mappenstructuur:**
+  - `eindopdracht/` — actieve werkmap voor het eindproject (`myTeam.py` is het inleverbestand).
+  - `tussenopdrachten/` — eerdere deelopdrachten (`search-3.12/`, `multiagent-3.12/`, `reinforcement-3.12/`).
+  - `docs/` — projectcontext, rubric/eisen, technisch verslag (`.md` + `.pdf`) en screenshots.
+  - **Alle nieuwe code en tests horen in `eindopdracht/`.**
 
 ---
 
-## 2. Belangrijke Bestanden (`pacman-competition-3-master/`)
+## 2. Belangrijke Bestanden (`eindopdracht/`)
 
 | Bestand | Rol | Aanpassen? |
 | :--- | :--- | :--- |
-| `myTeam.py` | **Hoofdbestand (inleverbestand)** — Team ApexPredators (Iteratie 3) | **Ja** |
-| `ApexPredators.py` | Kopie van `myTeam.py` | Alleen synchroon houden |
-| `apexTeam.py` | Wrapper die `myTeam.py` importeert | Nee |
-| `heuristicTeam.py` | Iteratie 1: feature-based reflex/evaluatieteam (sterke sparringpartner) | Nee (referentie) |
-| `simpleTeam.py` | Iteratie 2: simpele Finite State Machine | Nee (referentie) |
+| `myTeam.py` | **Hoofdbestand (inleverbestand)** — Team Vanguard V2 | **Ja** |
 | `baselineTeam.py` | Standaard contest-baseline (verplicht 100% winrate tegen halen) | Nee |
+| `heuristicTeam.py` | Sparringpartner: feature-based reflex/evaluatieteam | Nee (referentie) |
+| `simpleTeam.py` | Sparringpartner: simpele Finite State Machine | Nee (referentie) |
+| `ApexPredators.py` | Alternatief/complexer experiment (Bayes + topology) | Nee (referentie) |
+| `experiments/` | Overige oude experimenten (`VanguardTeam.py`, `VanguardTeamV2.py`, `myTeam_minimax_v7.py`, `apexTeam.py`) | Nee |
 | `benchmark.py` | **Snelle parallelle headless testrunner** (`delay_step=0`, multiprocessing) | Indien nodig |
-| `gui_launcher.py` / `Start_GUI.bat` | Visuele Tkinter-launcher om losse potjes live te bekijken | Nee |
+| `gui_launcher.py` / `../Start_GUI.bat` | Visuele Tkinter-launcher om losse potjes live te bekijken | Nee |
 | `capture.py`, `game.py`, `captureAgents.py`, `distanceCalculator.py`, `layout.py` | Contest-engine en hulpfuncties | **Niet aanpassen** |
 
 > **Belangrijk:** Houd `capture.py` en `game.py` ongewijzigd, zodat lokaal testen exact overeenkomt met het officiële docent-toernooi.
@@ -87,7 +89,7 @@ Zie ook `OPDRACHT_RUBRIC_EN_EISEN.md` en `pacman-competition-3-master/README.md`
   - De engine is pure Python op de CPU (een GPU wordt niet gebruikt voor simulatie).
 - **Werkelijke snelheid:** Met `delay_step=0` duurt 1 potje ~1.2 seconden op 1 core. Op een 16-thread CPU draait `benchmark.py` **100 potjes in ~8–12 seconden**.
 
-### Handige commando's (uitvoeren in `pacman-competition-3-master/`)
+### Handige commando's (uitvoeren in `eindopdracht/`)
 
 **Snelle parallelle benchmark (vol gas, 16 cores):**
 ```powershell
@@ -118,7 +120,7 @@ python capture.py -r myTeam -b baselineTeam -Q -n 5 --delay-step 0
 
 ## 6. Richtlijnen voor AI-assistenten in nieuwe chats
 
-1. **Werkmap:** Pas alleen `pacman-competition-3-master/myTeam.py` aan (en houd `ApexPredators.py` gelijk als de gebruiker daarom vraagt). Laat `capture.py`, `game.py` en `distanceCalculator.py` met rust.
+1. **Werkmap:** Pas alleen `eindopdracht/myTeam.py` aan. Laat `capture.py`, `game.py` en `distanceCalculator.py` met rust.
 2. **Testen:** Gebruik altijd `benchmark.py` met `--swap` en meerdere layouts/seeds (`-l RANDOM` of `-l ALL`), niet slechts 1 potje op `defaultCapture`.
 3. **Pi-budget:** Houd berekeningen per zet ruim onder `1.0s` (liefst `< 50 ms` op een moderne PC) zodat het team ook op een Raspberry Pi 5 nooit waarschuwingen of timeouts krijgt.
 4. **Geen LaTeX in antwoorden/docs:** Gebruik gewone tekst en Markdown (geen `$...$` of `$$...$$`).
