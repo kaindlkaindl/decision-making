@@ -72,7 +72,7 @@ Zie ook `OPDRACHT_RUBRIC_EN_EISEN.md` en `pacman-competition-3-master/README.md`
    - Wisselt dynamisch van rol (`_update_role_swap`) en activeert `SUPPORT_ATTACK` via `get_role()` zodra de eigen helft veilig is.
 
 4. **`ApexBaseAgent` (`OffensiveAgent` & `DefensiveAgent`)**
-   - **`attack()`:** Gebruikt `can_escape()` (ontsnappings-BFS), `two_ply_safety()` (lokale 2-ply Minimax bij geest `<= 4` stappen), `is_safe_tunnel_food()`, proactieve flankering (`flank_target`) en `score_action()`.
+   - **`attack()`:** Gebruikt `beam_food_target()` (Beam Search met breedte 5, diepte 4 over voedseldoelen inclusief terugweg naar de grens), `can_escape()` (ontsnappings-BFS), `two_ply_safety()` (lokale 2-ply Minimax tegen alle nabije spoken `<= 4` stappen), `is_safe_tunnel_food()`, flankering (`flank_target`) en `score_action()`.
    - **`defend()`:** Onderschept zichtbare indringers (inclusief `gate`- en uitgangsafsnijding), schaduwt op 2–3 stappen bij `scaredTimer > 0`, volgt onzichtbare indringers via `est_opp_pos()` of `alarm_pos`, en patrouilleert op centrale `patrol_spots`.
 
 ---

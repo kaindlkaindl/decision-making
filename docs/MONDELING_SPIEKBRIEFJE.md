@@ -8,7 +8,7 @@ Dit spiekbriefje klopt **1-op-1** met de code die je hebt ingeleverd in `eindopd
 1. **`MazeAnalyzer` (bij opstart):** Bouwt één keer de graaf van vrije vakjes en knipt met `_prune()` alle doodlopende gangen weg. Van elk vakje in zo'n gang weten we de uitgang (`gate`) en de diepte (`depth`).
 2. **`BeliefTracker` (in de mist):** Buiten 5 Manhattan-stappen zien we vijanden niet. Per vijand houden we een kansverdeling bij: elke zet schuift de kans mee naar de buren (`elapse`) en daarna filteren we op speelhelft (`isPacman`), zichtlijnen (`> 5` stappen) en de sonarmeting (`observe`, kans `1/13` binnen `[-6, +6]`).
 3. **`TeamBlackboard` (samenwerking):** Gedeeld geheugen tussen onze twee agents. Ziet wanneer eigen stippen verdwijnen (voedsel-alarm), wanneer een vijand doodgaat (reset naar startplek) en wisselt dynamisch tussen `ATTACK`, `DEFEND` en `SUPPORT_ATTACK` (mee-aanvallen zodra onze helft veilig is).
-4. **`ApexBaseAgent` (actiekeuze):** Gebruikt snelle multi-source `bfs()` voor afstanden, `can_escape()` + `two_ply_safety()` om niet klem te lopen, en kiest per beurt de legale actie met de hoogste score (`score_action` of `score_def_action`).
+4. **`ApexBaseAgent` (actiekeuze + Beam Search):** Gebruikt snelle multi-source `bfs()` voor afstanden, `beam_food_target()` om in rustige situaties een slim rondje langs 4 stippen (inclusief terugweg naar huis) te plannen, `can_escape()` + `two_ply_safety()` om niet klem te lopen, en kiest per beurt de legale actie met de hoogste score (`score_action` of `score_def_action`).
 
 ---
 
@@ -38,7 +38,7 @@ Dit spiekbriefje klopt **1-op-1** met de code die je hebt ingeleverd in `eindopd
   `max(border_crossings, key = 2 * dist(grens, spook) - min(dist(me, grens), 12))`.
 - Zo kiest hij een onbewaakte grensovergang ver van het spook, maar wel de dichtstbijzijnde veilige ingang voor ons. Daarnaast geven we een kleine straf op direct omkeren (`-12`) en op terugstappen naar `history[-2]` (`-8`).
 
-### Vraag F: *"Waarom gebruiken jullie multi-source BFS + scorefunctie in plaats van A* of volledige Minimax?"*
+### Vraag F: *"Waarom gebruiken jullie multi-source BFS + Beam Search in plaats van A* of volledige Minimax?"*
 - Volledige Minimax met 4 agents en onzichtbare vijanden ontploft in rekentijd (ver boven de 1 seconde limiet op de Raspberry Pi).
-- Losse A* (zoals in onze eerdere `VanguardTeamV2`) plant maar één pad naar één doel en zag niet altijd insluiting door 2 spoken tegelijk.
-- Met **multi-source BFS** weten we in minder dan `1 ms` (`0,34 - 0,79 ms` gemiddeld per zet!) alle exacte afstanden op het hele bord, terwijl `can_escape()` en onze lokale **2-ply Minimax (`two_ply_safety`)** garanderen dat we nooit een valstrik in lopen.
+- Losse A* (zoals in onze eerdere `VanguardTeamV2`) plant maar één pad naar één losse stip en zag niet altijd insluiting door 2 spoken tegelijk.
+- Met **multi-source BFS** + **Beam Search (`beam_food_target`, breedte 5, diepte 4)** plannen we in ~1 milliseconde (`0,67 - 1,77 ms` gem. per zet) een heel rondje van 4 stippen dat ook dicht bij onze eigen grens eindigt (`N_food / (1 + d_route + d_home)`), terwijl `can_escape()` en onze lokale **2-ply Minimax (`two_ply_safety`)** garanderen dat we nooit een valstrik in lopen.

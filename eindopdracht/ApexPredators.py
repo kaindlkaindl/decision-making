@@ -37,11 +37,12 @@ Hoe ons team werkt in 4 onderdelen:
    en wie welke rol heeft: ATTACK, DEFEND of SUPPORT_ATTACK (mee-aanvallen zodra
    onze eigen helft veilig is).
 
-4. ApexBaseAgent (veilig aanvallen en slim verdedigen)
+4. ApexBaseAgent (veilig aanvallen, Beam Search en slim verdedigen)
    - Bij aanvallen gebruiken we snelle multi-source BFS voor afstanden, checken we
      met can_escape() of we nog op tijd thuis of bij een capsule kunnen komen, en
      rekenen we met two_ply_safety() 2 zetten vooruit zodra spoken binnen 4 stappen
-     staan. Zitten we vast bij de grens, dan kiezen we een andere grensovergang.
+     staan. Als er geen spoken dichtbij zijn (> 7 stappen), plant beam_food_target()
+     een slim rondje langs maximaal 4 stippen inclusief de terugweg naar huis.
    - Bij verdedigen jagen we op zichtbare indringers, sluiten we ze op bij de uitgang
      van een doodlopende gang, houden we 2-3 stappen afstand als we zelf bang zijn
      (scared), en bewaken we anders een centraal punt achter de grens.
@@ -67,6 +68,14 @@ DELTA_MAP = dict(DIRS)
 
 # Binnen 5 Manhattan-stappen zien we tegenstanders exact; daarbuiten alleen via ruis
 SIGHT = 5
+
+# Instellingen voor onze Beam Search (rondje langs meerdere stippen plannen) en fixes
+BEAM_WIDTH = 5
+BEAM_DEPTH = 4
+BEAM_CANDIDATES = 6
+BEAM_WEIGHT = 35.0
+FIX_FLANK = True
+FIX_MULTI_GHOST = True
 
 
 def _ipos(pos) -> tuple[int, int]:
@@ -698,12 +707,55 @@ class ApexBaseAgent(CaptureAgent):
             if any(self.dist(n2, wg) <= 1 for wg in worst_ghosts):
                 continue
             if any(
-                all(self.dist(n3, wg) > 1 for wg in worst_ghosts)
+                all(self.dist(n3, wg) > 1 for wg in (worst_ghosts if FIX_MULTI_GHOST else worst_ghosts[:1]))
                 for n3 in nbrs.get(n2, ())
             ):
                 return 0.0
 
         return -150.0
+
+    def beam_food_target(self, start, food, blocked, home_dist):
+        """
+        Beam Search voor voedselroutes als het rustig is op het bord:
+        - We kijken tot BEAM_DEPTH (4) stippen vooruit.
+        - Vanuit elke plek proberen we de 6 dichtstbijzijnde veilige stippen (BEAM_CANDIDATES)
+          en bewaren we per stap alleen de 5 beste routes (BEAM_WIDTH = 5).
+        - We beoordelen een route op: aantal_stippen / (1 + route_lengte + afstand_naar_huis).
+          Zo kiezen we niet blind één losse stip, maar een heel rondje dat ook snel thuis eindigt!
+        - We geven de eerste stip van de beste gevonden route terug als ons huidige doel.
+        """
+        maze = self.board.maze
+        if not food or start in blocked:
+            return None
+        maps = {}
+
+        def distances(p):
+            if p not in maps:
+                maps[p] = maze.bfs([p], blocked=blocked)
+            return maps[p]
+
+        beam = [(start, (), 0)]
+        best_target, best_score = None, float('-inf')
+        for _ in range(BEAM_DEPTH):
+            expanded = []
+            for pos, goals, steps in beam:
+                dm = distances(pos)
+                candidates = sorted(
+                    (f for f in food if f not in goals and f in dm and f in home_dist),
+                    key=lambda f: (dm[f], f),
+                )[:BEAM_CANDIDATES]
+                for f in candidates:
+                    seq = goals + (f,)
+                    length = steps + dm[f]
+                    score = len(seq) / (1.0 + length + home_dist[f])
+                    expanded.append((score, f, seq, length))
+                    if score > best_score:
+                        best_score, best_target = score, seq[0]
+            if not expanded:
+                break
+            expanded.sort(key=lambda item: (-item[0], item[3], item[2]))
+            beam = [(p, seq, length) for _, p, seq, length in expanded[:BEAM_WIDTH]]
+        return best_target
 
     def attack(self, gameState, support_mode: bool = False, force_return: bool = False) -> str:
         """
@@ -777,7 +829,7 @@ class ApexBaseAgent(CaptureAgent):
                     board.border_crossings,
                     key=lambda b: (
                         2.0 * min(self.dist(b, gp) for gp in vis_active_ghosts)
-                        - min(self.dist(me, b), 12)
+                        + (-1 if FIX_FLANK else 1) * min(self.dist(me, b), 12)
                     ),
                 )
                 self.flank_timer = 14
@@ -853,6 +905,20 @@ class ApexBaseAgent(CaptureAgent):
         want_caps = bool(capsules) and not (min_scared is not None and min_scared > 10)
         cap_bfs = maze.bfs(capsule_set, blocked=danger_cells) if want_caps else {}
 
+        # Als er geen spoken vlakbij zijn (> 7 stappen), laten we Beam Search een slim rondje kiezen
+        beam_dist = {}
+        if (
+            BEAM_WEIGHT > 0
+            and not must_return
+            and self.flank_target is None
+            and min_ghost_dist > 7
+            and not vis_soon_ghosts
+            and len(target_food_set) >= 2
+        ):
+            goal = self.beam_food_target(me, target_food_set, danger_cells, home_bfs)
+            if goal is not None:
+                beam_dist = maze.bfs([goal], blocked=danger_cells)
+
         rev_dir = Directions.REVERSE[my_state.configuration.direction]
 
         def score_action(action: str) -> float:
@@ -916,6 +982,10 @@ class ApexBaseAgent(CaptureAgent):
                         val += 8200.0 if (min_ghost_dist <= 8 or not vis_scared_ghosts) else 2000.0
                     elif nxt in cap_bfs:
                         val -= (100.0 if min_ghost_dist <= 7 else 26.0) * cap_bfs[nxt]
+
+                # Extra duwtje (+35) richting de eerste stip van ons beste Beam Search rondje
+                if me in beam_dist and nxt in beam_dist:
+                    val += BEAM_WEIGHT * (beam_dist[me] - beam_dist[nxt])
 
                 if nxt in food_set:
                     val += 1500.0 if nxt in target_food_set else 600.0

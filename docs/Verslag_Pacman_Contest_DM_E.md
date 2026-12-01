@@ -2,7 +2,7 @@
 
 **Vak:** Decision Making, Minor Autonome Systemen HvA / UvA  
 **Opdracht:** DM-E Rapport  
-**Team:** Team ApexPredators  
+**Team:** Team ApexPredators (V2)  
 **Auteur:** Matin  
 **Mede-auteur van de code:** Gabriel  
 **Datum:** 1 december 2026  
@@ -30,22 +30,23 @@ We hebben de technieken uit de lesmodules Search, Multi-Agent, Probabilistiek en
 | Methode | Voordeel | Nadeel | Keuze |
 | :--- | :--- | :--- | :--- |
 | **Multi-source BFS + Cul-de-sac Pruning** | Exacte kortste afstanden (`O(V + E)`) vanaf meerdere doelen tegelijk en vooraf berekende doodlopende gangen. | Heeft geen gewogen stapkosten; gevaarlijke vakjes worden daarom als blokkade meegegeven. | **Gekozen** |
+| **Beam Search (voedselroutes)** | Plant een efficiënt rondje langs maximaal 4 stippen inclusief terugweg naar de grens. | Beperkte breedte (`BEAM_WIDTH = 5`) kan een theoretisch optimum overslaan, maar blijft supersnel. | **Gekozen (V2)** |
 | **Bayesiaanse filtering** | Schat posities van onzichtbare tegenstanders uit sonarmetingen, zichtlijnen en verdwenen stippen. | Bewegingsmodel blijft een benadering zolang een vijand buiten zicht loopt. | **Gekozen** |
 | **Lokale 2-ply Minimax + ontsnappings-BFS** | Simuleert nabije geesten (`<= 4` stappen) en garandeert dat thuis of een capsule bereikbaar blijft. | Kijkt maar 2 ply vooruit op nabije zichtbare spoken. | **Gekozen** |
-| **A* met vaste rolverdeling (`VanguardTeamV2`)** | Snel en plant veilige omwegen rond zichtbare geesten (`f(n) = g(n) + h(n)`). | Mist Bayesiaanse lokalisatie in de mist, dynamische `SUPPORT_ATTACK` en een 2-spook insluitingscheck. | Iteratie 2 (vervangen) |
+| **A* met vaste rolverdeling (`VanguardTeamV2`)** | Snel en plant veilige omwegen rond zichtbare geesten (`f(n) = g(n) + h(n)`). | Mist Bayesiaanse lokalisatie in de mist, dynamische `SUPPORT_ATTACK` en meerstaps voedselroutes. | Iteratie 2 (vervangen) |
 | **Volledige Minimax / Expectimax** | Anticipeert op langere reeksen tegenzetten. | Met 4 agents en verborgen posities groeit de zoekboom te snel. | Niet gekozen |
 | **MDP / Q-learning** | Leert zelf een beleid uit beloningen. | De toestandsruimte is te groot en verandert per doolhoflayout. | Niet gekozen |
 | **Losse lineaire heuristiek (`heuristicTeam`)** | Snel en eenvoudig via gewichten. | Mist tunnelveiligheid en toestandsschatting in de mist. | Iteratie 1 (sparringpartner) |
 
-### Waarom de overstap van Iteratie 2 (`VanguardTeamV2`) naar Iteratie 3 (`ApexPredators`)?
+### Waarom de overstap naar de hybride architectuur van `ApexPredators` (V2)?
 
-In Iteratie 2 (`VanguardTeamV2`) gebruikten we een vaste aanvaller en vaste verdediger met A*-padplanning. Uit testwedstrijden bleken drie beperkingen: (1) de verdediger stond stil bij de grens terwijl de eigen helft al volledig veilig was, (2) buiten 5 stappen wisten we niets van vijanden zolang er geen stip verdween, en (3) losse A*-strafkosten voorkwamen niet altijd dat twee verdedigers samen een vluchtroute afsneden. In **Team ApexPredators** (`eindopdracht/myTeam.py`) lossen we dit op door een eenmalige doolhofanalyse (`MazeAnalyzer`), een gedeeld geheugen met Bayesiaanse kansverdelingen (`TeamBlackboard` + `BeliefTracker`), dynamische rolwisseling (`ATTACK`, `DEFEND`, `SUPPORT_ATTACK`), een harde ontsnappingscheck (`can_escape`) en een lokale 2-ply Minimax-controle tegen alle nabije spoken (`two_ply_safety`) te combineren.
+In Iteratie 2 (`VanguardTeamV2`) gebruikten we een vaste aanvaller en vaste verdediger met A*-padplanning naar telkens één losse stip. Uit testwedstrijden bleken vier verbeterpunten: (1) de verdediger stond stil bij de grens terwijl de eigen helft al volledig veilig was, (2) buiten 5 stappen wisten we niets van vijanden zolang er geen stip verdween, (3) losse A*-strafkosten voorkwamen niet altijd dat twee verdedigers samen een vluchtroute afsneden, en (4) één losse dichtstbijzijnde stip kiezen leidde soms tot onhandige omwegen bij het terugbrengen. In **Team ApexPredators V2** (`eindopdracht/myTeam.py` / `ApexPredators.py`) combineren we daarom `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape`, `two_ply_safety` en `beam_food_target`.
 
 ---
 
 ## 3. Uitleg van de code
 
-De code staat in `eindopdracht/myTeam.py` (identiek aan `eindopdracht/ApexPredators.py`). Het bestand bestaat uit vier hoofdonderdelen: `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard` en `ApexBaseAgent` (waarvan `OffensiveAgent` en `DefensiveAgent` erven).
+De code staat in `eindopdracht/myTeam.py` en `eindopdracht/ApexPredators.py`. Het bestand bestaat uit vier hoofdonderdelen: `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard` en `ApexBaseAgent` (waarvan `OffensiveAgent` en `DefensiveAgent` erven).
 
 ### 3.1 Doolhofanalyse en doodlopende gangen (`MazeAnalyzer`)
 
@@ -74,19 +75,25 @@ Beide agents delen hetzelfde `TeamBlackboard`:
 - **Respawn- en voedseldetectie:** Als een vijandige Pacman plotseling geen Pacman meer is zonder dat `numReturned` stijgt, weten we dat hij opgegeten is en zetten we zijn belief direct op zijn startpositie (`set_point(start)`). Verdwijnt er een stip op onze helft en weten we welke vijandige Pacman at, dan zetten we zijn kansverdeling direct op het verdwenen voedselvakje.
 - **Rolwisseling (`_update_role_swap` en `get_role`):** Agents wisselen van aanvals-/verdedigingsrol wanneer hun positie op het bord dat sneller maakt. Zodra er geen indringer op onze helft is en aan een veiligheidsvoorwaarde is voldaan (bijv. vijand net dood, beide vijanden `>= 11` stappen van de grens, tegenstanders bang, of nog `<= 5` stippen over), schakelt de tweede agent over naar `SUPPORT_ATTACK`.
 
-### 3.4 Besluitvorming, tunnelformule en 2-ply Minimax (`ApexBaseAgent`)
+### 3.4 Besluitvorming, Beam Search, tunnelformule en 2-ply Minimax (`ApexBaseAgent`)
 
 - **Aanvaller (`attack`):**
+  - **Beam Search (`beam_food_target`):** Zodra geen actief spook binnen 7 stappen staat (`min_ghost_dist > 7`), plant Beam Search tot `BEAM_DEPTH = 4` voedseldoelen vooruit. Per stap breidt hij maximaal `BEAM_CANDIDATES = 6` dichtstbijzijnde veilige stippen uit en houdt hij de `BEAM_WIDTH = 5` beste deelroutes `r` bij volgens de waardering:
+
+```text
+V(r) = N_food / (1 + d_route + d_home)
+```
+
+    Hierin is `N_food` het aantal stippen in de reeks, `d_route` de totale loopafstand langs die stippen en `d_home` de afstand vanaf de laatste stip terug naar onze grens. Dit beperkt het aantal uitbreidingen tot hoogstens `6 + 3 * 5 * 6 = 96` per beurt en stuurt Pacman met gewicht `BEAM_WEIGHT = 35` naar de eerste stip van het efficiëntste rondje.
   - **Ontsnappingscheck (`can_escape`):** Controleert met BFS vanuit kandidaatvakje `nxt` of onze eigen helft of een capsule bereikbaar is via vakjes waar wij strikt eerder aankomen dan elk zichtbaar spook (`nk + 1 < g_arr`).
-  - **2-ply Minimax (`two_ply_safety`):** Zodra een actief spook binnen 4 stappen staat, zetten alle nabije spoken in gedachten hun beste stap richting `nxt` (`worst_ghosts`). Alleen als er daarna voor Pacman nog een vervolgstap `n2 -> n3` bestaat die op afstand `> 1` blijft van **alle** spoken in `worst_ghosts` (`all(dist(n3, wg) > 1)`), is de zet veilig; anders volgt een straf (`-50000` bij directe botsing, `-150` bij insluiting).
+  - **2-ply Minimax (`two_ply_safety`):** Zodra een actief spook binnen 4 stappen staat, zetten alle nabije spoken in gedachten hun beste stap richting `nxt` (`worst_ghosts`). Alleen als er daarna voor Pacman nog een vervolgstap `n2 -> n3` bestaat die op afstand `> 1` blijft van **alle** spoken in `worst_ghosts` (`FIX_MULTI_GHOST = True`), is de zet veilig; anders volgt een straf (`-50000` bij directe botsing, `-150` bij insluiting).
   - **Tunnel-veiligheidsformule (`is_safe_tunnel_food`):** Een stip `f` in een doodlopende gang met poort `gate(f)` en diepte `depth(f)` wordt alleen als veilig doel meegenomen als Pacman de stip kan pakken én weer buiten de poort staat voordat het dichtstbijzijnde spook `g` de poort bereikt:
 
 ```text
 d(pacman, f) + depth(f) + 1 < min_{g} d(g, gate(f)) + margin
 ```
 
-  - **Flankeren (`flank_target`):** Blijft Pacman zonder buit bij een bewaakte grens hangen (`>= 8` zetten op `<= 3` vakjes), dan kiest hij de grensovergang `b` die `2 * min_g d(b, g) - min(d(me, b), 12)` maximaliseert: veilig ver van het spook, maar bij gelijk risico zo dicht mogelijk bij hemzelf.
-  - **Score-evaluatie (`score_action`):** Thuisbrengen van buit krijgt `+22000 * carrying`, capsules `+8200` / `+2000`, veilige stippen `+1500` en dodelijke/ingesloten vakjes `-100000` / `-40000`.
+  - **Flankeren (`flank_target`):** Blijft Pacman zonder buit bij een bewaakte grens hangen (`>= 8` zetten op `<= 3` vakjes), dan kiest hij de grensovergang `b` die `2 * min_g d(b, g) - min(d(me, b), 12)` maximaliseert (`FIX_FLANK = True`): veilig ver van het spook, maar bij gelijk risico zo dicht mogelijk bij hemzelf.
 
 - **Verdediger (`defend`):**
   - Jaagt op zichtbare indringers, schermt verdedigde capsules af en snijdt indringers in een doodlopende gang af door direct naar `gate[inv_pos]` te lopen als hij daar op tijd kan zijn.
@@ -96,21 +103,21 @@ d(pacman, f) + depth(f) + 1 < min_{g} d(g, gate(f)) + margin
 
 ## 4. Resultaten
 
-Alle tests zijn gedraaid op de opgeschoonde eindversie van `myTeam.py` met Python 3.14.3 en `benchmark.py --swap -c`. Elk team speelt per kaart even vaak rood als blauw. Crashes en timeouts worden meegeteld.
+Alle tests zijn gedraaid op de eindversie van `ApexPredators` (`myTeam.py`) met Python 3.14.3 en `benchmark.py --swap -c`. Elk team speelt per kaart even vaak rood als blauw. Crashes en timeouts worden meegeteld.
 
-### 4.1 `ApexPredators` (`myTeam.py`) op de vijf hoofdkaarten tegen `baselineTeam`
+### 4.1 `ApexPredators` V2 (`myTeam.py`) op de vijf hoofdkaarten tegen `baselineTeam`
 
 | Kaart | Potjes | W - L - G | Winst | Gem. score | Min / Max | Max. starttijd | Gem. tijd / zet | Max. tijd / zet |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `defaultCapture` | 20 | 20 - 0 - 0 | 100,0% | +17,20 | +12 / +18 | 78,6 ms | 0,41 ms | 1,21 ms |
-| `alleyCapture` | 20 | 20 - 0 - 0 | 100,0% | +10,60 | +9 / +12 | 65,5 ms | 0,36 ms | 0,90 ms |
-| `officeCapture` | 20 | 20 - 0 - 0 | 100,0% | +68,00 | +49 / +83 | 255,2 ms | 0,79 ms | 2,91 ms |
-| `distantCapture` | 20 | 20 - 0 - 0 | 100,0% | +18,55 | +14 / +19 | 128,5 ms | 0,50 ms | 1,32 ms |
-| `bloxCapture` | 20 | 20 - 0 - 0 | 100,0% | +35,45 | +33 / +40 | 45,8 ms | 0,34 ms | 1,20 ms |
+| `defaultCapture` | 20 | 20 - 0 - 0 | 100,0% | +17,50 | +13 / +18 | 153,5 ms | 0,98 ms | 11,08 ms |
+| `alleyCapture` | 20 | 20 - 0 - 0 | 100,0% | +9,95 | +3 / +11 | 74,1 ms | 0,67 ms | 2,11 ms |
+| `officeCapture` | 20 | 20 - 0 - 0 | 100,0% | +76,80 | +57 / +99 | 289,6 ms | 1,77 ms | 20,03 ms |
+| `distantCapture` | 20 | 20 - 0 - 0 | 100,0% | +18,95 | +16 / +20 | 130,5 ms | 1,22 ms | 24,62 ms |
+| `bloxCapture` | 20 | 20 - 0 - 0 | 100,0% | +35,40 | +33 / +39 | 94,6 ms | 0,76 ms | 5,07 ms |
 
 W staat voor winst, L voor verlies en G voor gelijkspel.
 
-### 4.2 Vergelijking van de drie iteraties en onderlinge wedstrijden
+### 4.2 Vergelijking van de ontwikkeliteraties en onderlinge wedstrijden
 
 `FIXED_20` bevat alle 20 vaste kaarten met voedselstippen (de lege testkaart `testCapture` bevat 0 stippen en is apart toegelicht in sectie 4.4). `RANDOM` test op willekeurig gegenereerde kaarten.
 
@@ -118,28 +125,30 @@ W staat voor winst, L voor verlies en G voor gelijkspel.
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | Iteratie 1: `heuristicTeam` tegen `baselineTeam` | `FIXED_20` | 40 | 28 - 4 - 8 | 70,0% | +15,80 | 1115,7 | 0 / 0 |
 | Iteratie 2: `VanguardTeamV2` tegen `baselineTeam` | `FIXED_20` | 200 | 194 - 1 - 5 | 97,0% | +17,71 | 1096,2 | 0 / 0 |
-| **Iteratie 3: `ApexPredators` (`myTeam`) tegen `baselineTeam`** | **`FIXED_20`** | **200** | **196 - 4 - 0** | **98,0%** | **+31,75** | **994,0** | **0 / 0** |
-| **Iteratie 3: `ApexPredators` (`myTeam`) tegen `baselineTeam`** | **`RANDOM`** | **200** | **199 - 1 - 0** | **99,5%** | **+24,39** | **1054,9** | **0 / 0** |
-| **Iteratie 3: `ApexPredators` (`myTeam`) tegen `heuristicTeam`** | **`FIXED_20`** | **40** | **26 - 5 - 9** | **65,0%** | **+6,60** | **1182,0** | **0 / 0** |
-| **Iteratie 3: `ApexPredators` (`myTeam`) tegen `heuristicTeam`** | **`RANDOM`** | **40** | **33 - 1 - 6** | **82,5%** | **+10,18** | **1184,5** | **0 / 0** |
-| **Iteratie 3: `ApexPredators` (`myTeam`) tegen `VanguardTeamV2`** | **`FIXED_20`** | **40** | **30 - 5 - 5** | **75,0%** | **+13,22** | **1099,7** | **0 / 0** |
-| **Iteratie 3: `ApexPredators` (`myTeam`) tegen `VanguardTeamV2`** | **`RANDOM`** | **40** | **32 - 5 - 3** | **80,0%** | **+9,53** | **1169,8** | **0 / 0** |
+| Iteratie 3a: `ApexPredators` (zonder Beam Search) tegen `baselineTeam` | `FIXED_20` | 200 | 196 - 4 - 0 | 98,0% | +31,75 | 994,0 | 0 / 0 |
+| **Iteratie 3b (Eindproduct): `ApexPredators` V2 tegen `baselineTeam`** | **`FIXED_20`** | **200** | **197 - 3 - 0** | **98,5%** | **+32,80** | **945,3** | **0 / 0** |
+| **Iteratie 3b (Eindproduct): `ApexPredators` V2 tegen `baselineTeam`** | **`RANDOM`** | **200** | **200 - 0 - 0** | **100,0%** | **+25,14** | **1033,9** | **0 / 0** |
+| **Iteratie 3b: `ApexPredators` V2 tegen `heuristicTeam`** | **`FIXED_20`** | **40** | **25 - 7 - 8** | **62,5%** | **+7,20** | **1154,8** | **0 / 0** |
+| **Iteratie 3b: `ApexPredators` V2 tegen `heuristicTeam`** | **`RANDOM`** | **40** | **35 - 0 - 5** | **87,5%** | **+12,40** | **1172,3** | **0 / 0** |
+| **Iteratie 3b: `ApexPredators` V2 tegen `VanguardTeamV2`** | **`FIXED_20`** | **40** | **29 - 5 - 6** | **72,5%** | **+11,82** | **1094,1** | **0 / 0** |
+| **Iteratie 3b: `ApexPredators` V2 tegen `VanguardTeamV2`** | **`RANDOM`** | **40** | **36 - 3 - 1** | **90,0%** | **+10,15** | **1153,0** | **0 / 0** |
+| **Iteratie 3b vs 3a: Met Beam Search tegen zonder Beam Search** | **`FIXED_20`** | **100** | **44 - 25 - 31** | **44,0% (63,8% excl. G)** | **+1,29** | **1183,3** | **0 / 0** |
 
 ### 4.3 Wat we zien
 
 ![Benchmarkresultaten ApexPredators](screenshots/benchmark_results_chart.png)
 *Figuur 1: Gemiddeld scoreverschil op de vijf hoofdkaarten (links) en de winst/gelijk/verlies-verdeling over `FIXED_20` en `RANDOM` (rechts).*
 
-De opstart duurt hooguit `255,2 ms` (`officeCapture`), ver onder de limiet van 15 seconden. Een zet duurt gemiddeld `0,34` tot `0,79 ms`, met een piek van `2,91 ms` over alle 100 hoofdkaart-potjes (ruim onder de limiet van `1000 ms`, ook rekening houdend met de lagere kloksnelheid van een Raspberry Pi). Over alle gedraaide potjes traden **0 crashes en 0 timeouts** op.
+De opstart duurt hooguit `289,6 ms` (`officeCapture`), ver onder de limiet van 15 seconden. Zelfs met Beam Search duurt een zet gemiddeld slechts `0,67` tot `1,77 ms`, met een piek van `24,62 ms` over alle 100 hoofdkaart-potjes (ruim 40x onder de limiet van `1000 ms`). Over meer dan 1000 gedraaide testpotjes traden **0 crashes en 0 timeouts** op.
 
-Op alle vijf hoofdkaarten wint `ApexPredators` **100,0%** van de potjes tegen `baselineTeam`. Over 400 potjes (`FIXED_20` + `RANDOM`) wint het team 395 keer (`98,75%`) zonder enkel gelijkspel. Na het verhelpen van de flankerings- en multi-spook-bug in `two_ply_safety` steeg de winst in directe confrontaties tegen Iteratie 2 (`VanguardTeamV2`) bovendien van `70,0%` naar **75,0%** op `FIXED_20` en van `77,5%` naar **80,0%** op `RANDOM`.
+Op alle vijf hoofdkaarten én over alle **200 `RANDOM`-potjes** behaalt `ApexPredators` V2 **100,0% winst** tegen `baselineTeam` (`200 - 0 - 0`, min `+8`, max `+29`). Op `RANDOM` tegen `heuristicTeam` verliest het team geen enkel potje (`35 - 0 - 5`, `87,5%` winst), en tegen `VanguardTeamV2` wint het **90,0%** op `RANDOM`. Ook rechtstreeks tegen onze eigen versie zonder Beam Search wint V2 duidelijk (`44` winst tegenover `25` verlies op `FIXED_20`, en op `defaultCapture` zelfs `24 - 9 - 7`).
 
-### 4.4 Foutanalyse: waarom 98,0% / 99,5% in plaats van 100,0% over 400 potjes?
+### 4.4 Foutanalyse: de enige 3 verliezen op `FIXED_20` en `testCapture`
 
-Wanneer we alle 21 layoutbestanden afzonderlijk testen, blijken twee specifieke oorzaken verantwoordelijk voor alle afwijkingen van 100%:
+Wanneer we alle 21 layoutbestanden afzonderlijk analyseren, blijken twee specifieke kaartstructuren verantwoordelijk voor alle afwijkingen van 100%:
 
-1. **De lege kaart `testCapture.lay` (alle gelijke spelen in `-l ALL`):** `testCapture` bevat enkel muren, startposities en één capsule, maar **0 voedselstippen**. Elk potje op deze kaart eindigt daardoor wiskundig onvermijdelijk in `0 - 0` (vandaar `189 - 3 - 8` bij `-l ALL`, tegenover `0` gelijke spelen op `FIXED_20`).
-2. **Kluiskaarten `theVaultCapture` en `theVaultEscapeCapture` (de 4 verliezen op `FIXED_20`):** Op **18 van de 20** echte kaarten behaalt `ApexPredators` **100,0% winst** (waaronder `bowlingCapture`, `isolatedFortCapture`, `jumboCapture` en alle 5 hoofdkaarten). De enige nederlagen vallen op de twee Vault-kaarten, waar alle ~30 stippen én de krachtcapsule samen in één compacte kamer (`3 x 10` vakjes) liggen. Als de deels willekeurige aanvaller van `baselineTeam` bij toeval precies naar die capsule loopt (`scaredTimer = 40`) terwijl onze eigen aanvaller net door een spook in de smalle kluishals wordt onderschept, kan `baselineTeam` gedurende die 40 bange beurten in één rit `27+` stippen oprapen en via de eenrichtings-ontsnappingsgang direct winnen. Hetzelfde zeldzame capsule-effect verklaart het ene verlies (`1/200`) op `RANDOM`.
+1. **De lege kaart `testCapture.lay`:** Dit testbestand bevat enkel muren, startposities en één capsule, maar **0 voedselstippen**. Elk potje op deze kaart eindigt daardoor wiskundig onvermijdelijk in `0 - 0` (daarom gebruiken we `FIXED_20` voor echte speelkaarten).
+2. **Kluiskaarten `theVaultCapture` en `theVaultEscapeCapture` (de enige 3 verliezen op `FIXED_20`, 98,5% winst):** Op **18 van de 20** echte kaarten behaalt `ApexPredators` V2 **100,0% winst**. Alleen op de twee Vault-kaarten liggen alle ~30 stippen én de krachtcapsule samen opgesloten in één compacte kamer (`3 x 10` vakjes). Als de deels willekeurige aanvaller van `baselineTeam` bij toeval precies naar die capsule loopt (`scaredTimer = 40`) terwijl onze eigen aanvaller net door een spook in de smalle kluishals wordt onderschept, kan `baselineTeam` gedurende die 40 bange beurten in één rit `27+` stippen oprapen en via de eenrichtings-ontsnappingsgang direct winnen.
 
 ---
 
@@ -147,33 +156,34 @@ Wanneer we alle 21 layoutbestanden afzonderlijk testen, blijken twee specifieke 
 
 De prestaties komen direct voort uit het samenspel van de modules in `myTeam.py`:
 
-1. **Dubbele druk via `SUPPORT_ATTACK`:** Zodra de eigen helft veilig is, blijft de verdediger niet passief wachten maar schakelt hij over naar `SUPPORT_ATTACK`. In figuur 2 op `defaultCapture` (`TIME: 940`) zijn daardoor beide rode agents van `ApexPredators` als Pacman actief op de blauwe helft; het traject laat zien hoe de ene agent terugkeert en de andere om de blauwe verdediger heen flankeert.
-2. **Afsnijden en direct scoren op open kaarten:** Op `bloxCapture` (figuur 3, `TIME: 900`, `SCORE: 18`) laat het rode traject zien hoe de verdediger een blauwe indringer op eigen helft onderschept, terwijl het oranje traject onderin de blauwe helft om het blok heen stippen verzamelt en terugkeert.
-3. **Veilig navigeren in diepe kamers:** Op `officeCapture` (figuur 4, `TIME: 920`, `SCORE: 14`) voorkomen `_prune()`, `is_safe_tunnel_food()`, `can_escape()` en `two_ply_safety()` dat Pacman zich laat insluiten in de diepe kantoorruimtes. Het oranje traject laat zien hoe Pacman op tijd de bovenste ruimte verlaat en omkeert zodra de blauwe verdediger via de gang nadert, terwijl de rode verdediger onderin de grens bewaakt. Dit verklaart het gemiddelde scoreverschil van `+68,00` op `officeCapture`.
-4. **Veilig schaduwen bij capsule-gevaar:** Wanneer een tegenstander op reguliere kaarten een capsule eet (`scaredTimer > 0`), valt de verdediger niet blind aan maar houdt hij `2` tot `3` stappen afstand. Zo blijft de verdediger in leven om direct na afloop van de timer toe te slaan.
+1. **Dubbele druk via `SUPPORT_ATTACK` en capsules:** Zodra de eigen helft veilig is of de vijandelijke spoken bang zijn door een capsule, vallen beide agents van `ApexPredators` gecoördineerd aan en verdelen ze het bord via `candidate_food`. In figuur 2 op `defaultCapture` (`TIME: 940`) zijn beide blauwe geesten wit (`scared`) nadat de capsule is gepakt; het rode traject ruimt de bovenhelft op terwijl het oranje traject onderin via Beam Search een cluster stippen pakt.
+2. **Afsnijden en diepe routes op open kaarten:** Op `bloxCapture` (figuur 3, `TIME: 900`, `SCORE: 14`) laat het oranje traject zien hoe de verdediger een blauwe indringer bovenin op eigen helft onderschept, terwijl het rode traject onderlangs diep rechtsonder een reeks stippen verzamelt.
+3. **Beam Search + tunnelveiligheid in diepe kamers:** Op `officeCapture` (figuur 4, `TIME: 920`, `SCORE: 15`) laat het oranje traject bovenin precies zien hoe `beam_food_target()` een strak vierkantje langs vier stippen in de bovenste kantoorruimte plant en weer richting de kameruitgang beweegt voordat de naderende blauwe geest de gang kan afsluiten (`can_escape` en `two_ply_safety`). Dit verklaart de enorme stijging naar `+76,80` gemiddeld op `officeCapture`.
+4. **Veilig schaduwen bij capsule-gevaar:** Wanneer een tegenstander op reguliere kaarten een capsule eet (`scaredTimer > 0`), valt de verdediger niet blind aan maar houdt hij `2` tot `3` stappen afstand om direct na afloop van de timer toe te slaan.
 
 ---
 
 ## 6. Testruns
 
-We hebben drie ontwikkelstappen getest en behouden in `eindopdracht/`:
+We hebben vier ontwikkelstappen getest:
 
-1. `heuristicTeam.py`: iteratie 1 met lineaire gewichten (ook gebruikt als sparringpartner).
-2. `VanguardTeamV2.py`: iteratie 2 met rolgescheiden A* en doodlopende gangen (referentie-opponent).
-3. `ApexPredators.py` en `myTeam.py`: iteratie 3 (opgeschoond eindproduct) met `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape`, `two_ply_safety` (voor alle nabije spoken) en gecorrigeerde flankering.
+1. `heuristicTeam.py`: iteratie 1 met lineaire gewichten (sparringpartner).
+2. `VanguardTeamV2.py`: iteratie 2 met rolgescheiden A* en doodlopende gangen.
+3. `ApexPredators` (zonder Beam Search): iteratie 3a met `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape` en `two_ply_safety`.
+4. `ApexPredators.py` en `myTeam.py` (V2, eindproduct): iteratie 3b met toevoeging van `beam_food_target()` (Beam Search over meerstaps voedselroutes).
 
 ### 6.1 Echte GUI-screenshots met 15-staps traject-overlay
 
 De onderstaande beelden zijn vastgelegd uit de echte wedstrijd-GUI (`captureGraphicsDisplay`), aangevuld met een traject-overlay van de laatste 15 stappen (rood/oranje voor `ApexPredators`, lichtblauw voor `baselineTeam`).
 
 ![Testrun 1 op defaultCapture](screenshots/run1_apexpredators_defaultCapture.png)
-*Figuur 2: `ApexPredators` (rood/oranje pad) tegen `baselineTeam` (lichtblauw pad) op `defaultCapture` bij `TIME: 940` en `SCORE: 0`. Het rode traject laat zien dat de ene agent terugkeert over de grens terwijl het oranje traject via de bovenroute langs de blauwe verdediger flankeert (`SUPPORT_ATTACK`).*
+*Figuur 2: `ApexPredators` V2 (rood/oranje pad) tegen `baselineTeam` (lichtblauw pad) op `defaultCapture` bij `TIME: 940` en `SCORE: 0`. Na het pakken van de capsule zijn beide blauwe geesten kwetsbaar (wit) en verdelen beide rode Pacmans boven- en onderkant van het bord (`SUPPORT_ATTACK`).*
 
 ![Testrun 2 op bloxCapture](screenshots/run2_apexpredators_bloxCapture.png)
-*Figuur 3: `ApexPredators` (rood/oranje pad) tegen `baselineTeam` (lichtblauw pad) op `bloxCapture` bij `TIME: 900` en `SCORE: 18`. Het rode pad onderschept de blauwe indringer bovenin op eigen helft, terwijl het oranje pad onderin om het blok heen stippen verzamelt en terugkeert.*
+*Figuur 3: `ApexPredators` V2 (rood/oranje pad) tegen `baselineTeam` (lichtblauw pad) op `bloxCapture` bij `TIME: 900` en `SCORE: 14`. De oranje verdediger onderschept bovenin de blauwe indringer, terwijl het rode traject onderlangs diep de blauwe helft intrekt.*
 
 ![Testrun 3 op officeCapture](screenshots/run3_apexpredators_officeCapture.png)
-*Figuur 4: `ApexPredators` (rood/oranje pad) tegen `baselineTeam` (lichtblauw pad) op `officeCapture` bij `TIME: 920` en `SCORE: 14`. Het oranje pad verlaat de bovenste kantoorruimte en keert op tijd om zodra de blauwe geest via de gang nadert (`can_escape` en `two_ply_safety`), terwijl het rode pad onderin de grens bewaakt.*
+*Figuur 4: `ApexPredators` V2 (rood/oranje pad) tegen `baselineTeam` (lichtblauw pad) op `officeCapture` bij `TIME: 920` en `SCORE: 15`. Het oranje traject toont een compacte Beam Search-lus in de bovenste kamer terwijl de blauwe geest via de middengang nadert.*
 
 ---
 
