@@ -23,10 +23,11 @@ Dit document geeft de volledige context van het project voor **teamgenoten (Mati
 | :--- | :--- | :--- |
 | `ApexTeam_v2.py` | **Hoofdbestand (inleverbestand)** — Team ApexPredators V2 | **Ja** |
 | `myTeam.py` | Identieke kopie van `ApexTeam_v2.py` voor standaard CLI-commando's | Synchroon met `ApexTeam_v2.py` |
-| `ApexPredators.py` | Eerdere versie (V1, zonder Beam Search) | Nee (referentie) |
 | `baselineTeam.py` | Standaard contest-baseline (verplicht 100% winrate op hoofdkaarten) | Nee |
-| `heuristicTeam.py` | Sparringpartner: feature-based reflex/evaluatieteam | Nee (referentie) |
-| `VanguardTeam.py` / `VanguardTeamV2.py` | Eerdere iteraties (Team Vanguard V1 / V2 met A* en dead-end detectie) | Nee (referentie) |
+| `agents/ApexPredators.py` | Eerdere versie (V1, zonder Beam Search) | Nee (referentie) |
+| `agents/heuristicTeam.py` | Sparringpartner: feature-based reflex/evaluatieteam | Nee (referentie) |
+| `agents/VanguardTeam.py` / `agents/VanguardTeamV2.py` | Eerdere iteraties (Team Vanguard V1 / V2 met A* en dead-end detectie) | Nee (referentie) |
+| `agents/myTeam_minimax_v7.py` | Experimentele Minimax-iteratie | Nee (referentie) |
 | `benchmark.py` | **Snelle parallelle headless testrunner** (`delay_step=0`, multiprocessing) | Indien nodig |
 | `gui_launcher.py` / `../Start_GUI.bat` | Visuele Tkinter-launcher om losse potjes live te bekijken | Nee |
 | `capture.py`, `game.py`, `captureAgents.py`, `distanceCalculator.py`, `layout.py` | Contest-engine en hulpfuncties | **Niet aanpassen** |

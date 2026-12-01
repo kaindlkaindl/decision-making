@@ -165,11 +165,11 @@ De prestaties komen direct voort uit het samenspel van de modules in `myTeam.py`
 
 ## 6. Testruns
 
-We hebben vier ontwikkelstappen getest en bewaard in `eindopdracht/`:
+We hebben vier ontwikkelstappen getest en bewaard in `eindopdracht/` en `eindopdracht/agents/`:
 
-1. `heuristicTeam.py`: iteratie 1 met lineaire gewichten (sparringpartner).
-2. `VanguardTeamV2.py`: iteratie 2 met rolgescheiden A* en doodlopende gangen.
-3. `ApexPredators.py`: iteratie 3a (V1) met `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape` en `two_ply_safety`.
+1. `agents/heuristicTeam.py`: iteratie 1 met lineaire gewichten (sparringpartner).
+2. `agents/VanguardTeamV2.py`: iteratie 2 met rolgescheiden A* en doodlopende gangen.
+3. `agents/ApexPredators.py`: iteratie 3a (V1) met `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape` en `two_ply_safety`.
 4. `ApexTeam_v2.py` (en kopie `myTeam.py`): iteratie 3b (**eindproduct**) met toevoeging van `beam_food_target()`, gecorrigeerde flankering (`FIX_FLANK`) en multi-spook veiligheid (`FIX_MULTI_GHOST`).
 
 ### 6.1 Echte GUI-screenshots met 15-staps traject-overlay
