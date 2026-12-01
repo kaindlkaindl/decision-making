@@ -12,14 +12,14 @@
 
 ## 1. Probleemdefinitie
 
-Bij Pacman Capture The Flag spelen twee teams van twee agents tegen elkaar op een doolhof. Rood speelt links en blauw speelt rechts. Op de eigen helft is een agent een geest die verdedigt. Zodra hij naar de andere helft loopt, wordt hij een Pacman die stippen eet. Een potje duurt maximaal 1200 zetten (300 beurten per agent). Het stopt eerder als een team bijna alle stippen van de tegenstander (op 2 na) heeft binnengehaald.
+Bij Pacman Capture The Flag spelen twee teams van twee agents tegen elkaar op een doolhof (DeNero & Klein, 2014). Rood speelt links en blauw speelt rechts. Op de eigen helft is een agent een geest die verdedigt. Zodra hij naar de andere helft loopt, wordt hij een Pacman die stippen eet. Een potje duurt maximaal 1200 zetten (300 beurten per agent). Het stopt eerder als een team bijna alle stippen van de tegenstander (op 2 na) heeft binnengehaald.
 
-Het is een competitief, gedeeltelijk waarneembaar multi-agentprobleem met vier agents. Dat levert vier kernproblemen op:
+Het is een competitief, gedeeltelijk waarneembaar multi-agentprobleem met vier agents (Russell & Norvig, 2020). Dat levert vier kernproblemen op:
 
-1. **Beperkt zicht (Fog of War):** Een tegenstander zien we alleen exact binnen 5 Manhattan-stappen van een van onze agents (`SIGHT = 5`). Verder weg ontvangen we alleen een afstandsmeting met uniforme ruis van `-6` tot `+6` stappen.
+1. **Beperkt zicht (Fog of War):** Een tegenstander zien we alleen exact binnen 5 Manhattan-stappen van een van onze agents (`SIGHT = 5`). Verder weg ontvangen we alleen een afstandsmeting met uniforme ruis van `-6` tot `+6` stappen (DeNero & Klein, 2014).
 2. **Pas punten bij thuiskomst:** Gegeten stippen (`numCarrying`) tellen pas mee zodra Pacman terug is op de eigen helft. Wordt hij eerder gepakt, dan verliest hij alle gedragen stippen. Het vangen van een tegenstander levert geen directe punten op, maar stuurt hem terug naar zijn startplek.
 3. **Doolhof en capsules:** In doodlopende gangen kan een agent klemgezet worden. Een krachtcapsule maakt de geesten van de tegenstander 40 beurten lang bang (`scaredTimer = 40`). Een bange geest die Pacman aanraakt, wordt teruggestuurd naar zijn startpositie.
-4. **Tijdslimiet:** Elke zet mag maximaal 1 seconde duren op de Raspberry Pi (en > 3,0 seconden op één zet leidt direct tot verlies). De opstart in `registerInitialState` mag maximaal 15 seconden duren.
+4. **Tijdslimiet:** Elke zet mag maximaal 1 seconde duren op de Raspberry Pi (en > 3,0 seconden op één zet leidt direct tot verlies). De opstart in `registerInitialState` mag maximaal 15 seconden duren (Hogeschool van Amsterdam & Universiteit van Amsterdam, 2026).
 
 ---
 
@@ -40,7 +40,7 @@ We hebben de technieken uit de lesmodules Search, Multi-Agent, Probabilistiek en
 
 ### Waarom de overstap naar de hybride architectuur van `ApexPredators` (V2)?
 
-In Iteratie 2 (`VanguardTeamV2`) gebruikten we een vaste aanvaller en vaste verdediger met A*-padplanning naar telkens één losse stip. Uit testwedstrijden bleken vier verbeterpunten: (1) de verdediger stond stil bij de grens terwijl de eigen helft al volledig veilig was, (2) buiten 5 stappen wisten we niets van vijanden zolang er geen stip verdween, (3) losse A*-strafkosten voorkwamen niet altijd dat twee verdedigers samen een vluchtroute afsneden, en (4) één losse dichtstbijzijnde stip kiezen leidde soms tot onhandige omwegen bij het terugbrengen. In ons eindproduct **`ApexTeam_v2.py`** (`eindopdracht/ApexTeam_v2.py`) combineren we daarom `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape`, `two_ply_safety` en `beam_food_target`.
+In Iteratie 2 (`VanguardTeamV2`) gebruikten we een vaste aanvaller en vaste verdediger met A*-padplanning (Hart et al., 1968) naar telkens één losse stip. Uit testwedstrijden bleken vier verbeterpunten: (1) de verdediger stond stil bij de grens terwijl de eigen helft al volledig veilig was, (2) buiten 5 stappen wisten we niets van vijanden zolang er geen stip verdween, (3) losse A*-strafkosten voorkwamen niet altijd dat twee verdedigers samen een vluchtroute afsneden, en (4) één losse dichtstbijzijnde stip kiezen leidde soms tot onhandige omwegen bij het terugbrengen. In ons eindproduct **`ApexTeam_v2.py`** (`eindopdracht/ApexTeam_v2.py`) combineren we daarom `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape`, `two_ply_safety` en `beam_food_target` (Russell & Norvig, 2020).
 
 ---
 
