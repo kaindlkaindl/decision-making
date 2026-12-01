@@ -7,8 +7,8 @@ Dit document geeft de volledige context van het project voor **teamgenoten (Mati
 ## 1. Overzicht & Doel
 
 - **Vak:** Decision Making (Minor Autonome Systemen — HvA / UvA)
-- **Doel:** Een sterk én goed uitlegbaar autonoom Pacman Capture The Flag team bouwen in `eindopdracht/myTeam.py` + bijbehorend technisch verslag (`docs/Verslag_Pacman_Contest_DM_E.md`).
-- **Gekozen inleverteam:** **Team ApexPredators** (`eindopdracht/myTeam.py`, gesynchroniseerd met `eindopdracht/ApexPredators.py`) — hybride multi-agent compositie met topologische doolhofanalyse (`MazeAnalyzer`), gedeelde Bayesiaanse toestandsschatting (`BeliefTracker` + `TeamBlackboard`), ontsnappings-BFS (`can_escape`), lokale 2-ply Minimax (`two_ply_safety`) en dynamische rolwisseling (`ATTACK`, `DEFEND`, `SUPPORT_ATTACK`).
+- **Doel:** Een sterk én goed uitlegbaar autonoom Pacman Capture The Flag team bouwen in `eindopdracht/ApexTeam_v2.py` + bijbehorend technisch verslag (`docs/Verslag_Pacman_Contest_DM_E.md`).
+- **Gekozen inleverteam:** **`ApexTeam_v2.py`** (`eindopdracht/ApexTeam_v2.py`, gesynchroniseerd met `eindopdracht/myTeam.py`) — hybride multi-agent compositie met `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `beam_food_target`, `can_escape`, `two_ply_safety` en dynamische rolwisseling (`ATTACK`, `DEFEND`, `SUPPORT_ATTACK`).
 - **Mappenstructuur:**
   - `eindopdracht/` — actieve werkmap voor het eindproject (`myTeam.py` is het inleverbestand).
   - `tussenopdrachten/` — eerdere deelopdrachten (`search-3.12/`, `multiagent-3.12/`, `reinforcement-3.12/`).
@@ -21,8 +21,9 @@ Dit document geeft de volledige context van het project voor **teamgenoten (Mati
 
 | Bestand | Rol | Aanpassen? |
 | :--- | :--- | :--- |
-| `myTeam.py` | **Hoofdbestand (inleverbestand)** — Team ApexPredators | **Ja** |
-| `ApexPredators.py` | Bronbestand van Team ApexPredators (identiek aan `myTeam.py`) | Synchroon met `myTeam.py` |
+| `ApexTeam_v2.py` | **Hoofdbestand (inleverbestand)** — Team ApexPredators V2 | **Ja** |
+| `myTeam.py` | Identieke kopie van `ApexTeam_v2.py` voor standaard CLI-commando's | Synchroon met `ApexTeam_v2.py` |
+| `ApexPredators.py` | Eerdere versie (V1, zonder Beam Search) | Nee (referentie) |
 | `baselineTeam.py` | Standaard contest-baseline (verplicht 100% winrate op hoofdkaarten) | Nee |
 | `heuristicTeam.py` | Sparringpartner: feature-based reflex/evaluatieteam | Nee (referentie) |
 | `VanguardTeam.py` / `VanguardTeamV2.py` | Eerdere iteraties (Team Vanguard V1 / V2 met A* en dead-end detectie) | Nee (referentie) |

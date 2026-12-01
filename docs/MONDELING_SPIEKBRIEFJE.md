@@ -1,6 +1,6 @@
-# Mondeling Spiekbriefje — Team ApexPredators (`eindopdracht/myTeam.py`)
+# Mondeling Spiekbriefje — Team ApexPredators (`eindopdracht/ApexTeam_v2.py`)
 
-Dit spiekbriefje klopt **1-op-1** met de code die je hebt ingeleverd in `eindopdracht/myTeam.py`. Alle antwoorden zijn geschreven zodat je ze binnen **30–60 seconden** aan de docent kunt uitleggen als hij een replay pauzeert.
+Dit spiekbriefje klopt **1-op-1** met de code die jullie inleveren in `eindopdracht/ApexTeam_v2.py` (en `myTeam.py`). Alle antwoorden zijn geschreven zodat je ze binnen **30–60 seconden** aan de docent kunt uitleggen als hij een replay pauzeert.
 
 ---
 

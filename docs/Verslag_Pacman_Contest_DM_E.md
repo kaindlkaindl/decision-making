@@ -40,13 +40,13 @@ We hebben de technieken uit de lesmodules Search, Multi-Agent, Probabilistiek en
 
 ### Waarom de overstap naar de hybride architectuur van `ApexPredators` (V2)?
 
-In Iteratie 2 (`VanguardTeamV2`) gebruikten we een vaste aanvaller en vaste verdediger met A*-padplanning naar telkens één losse stip. Uit testwedstrijden bleken vier verbeterpunten: (1) de verdediger stond stil bij de grens terwijl de eigen helft al volledig veilig was, (2) buiten 5 stappen wisten we niets van vijanden zolang er geen stip verdween, (3) losse A*-strafkosten voorkwamen niet altijd dat twee verdedigers samen een vluchtroute afsneden, en (4) één losse dichtstbijzijnde stip kiezen leidde soms tot onhandige omwegen bij het terugbrengen. In **Team ApexPredators V2** (`eindopdracht/myTeam.py` / `ApexPredators.py`) combineren we daarom `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape`, `two_ply_safety` en `beam_food_target`.
+In Iteratie 2 (`VanguardTeamV2`) gebruikten we een vaste aanvaller en vaste verdediger met A*-padplanning naar telkens één losse stip. Uit testwedstrijden bleken vier verbeterpunten: (1) de verdediger stond stil bij de grens terwijl de eigen helft al volledig veilig was, (2) buiten 5 stappen wisten we niets van vijanden zolang er geen stip verdween, (3) losse A*-strafkosten voorkwamen niet altijd dat twee verdedigers samen een vluchtroute afsneden, en (4) één losse dichtstbijzijnde stip kiezen leidde soms tot onhandige omwegen bij het terugbrengen. In ons eindproduct **`ApexTeam_v2.py`** (`eindopdracht/ApexTeam_v2.py`) combineren we daarom `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape`, `two_ply_safety` en `beam_food_target`.
 
 ---
 
 ## 3. Uitleg van de code
 
-De code staat in `eindopdracht/myTeam.py` en `eindopdracht/ApexPredators.py`. Het bestand bestaat uit vier hoofdonderdelen: `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard` en `ApexBaseAgent` (waarvan `OffensiveAgent` en `DefensiveAgent` erven).
+De hoofdcode staat in `eindopdracht/ApexTeam_v2.py` (en identiek in `eindopdracht/myTeam.py` voor de standaard testrunner). Het bestand bestaat uit vier hoofdonderdelen: `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard` en `ApexBaseAgent` (waarvan `OffensiveAgent` en `DefensiveAgent` erven).
 
 ### 3.1 Doolhofanalyse en doodlopende gangen (`MazeAnalyzer`)
 
@@ -103,9 +103,9 @@ d(pacman, f) + depth(f) + 1 < min_{g} d(g, gate(f)) + margin
 
 ## 4. Resultaten
 
-Alle tests zijn gedraaid op de eindversie van `ApexPredators` (`myTeam.py`) met Python 3.14.3 en `benchmark.py --swap -c`. Elk team speelt per kaart even vaak rood als blauw. Crashes en timeouts worden meegeteld.
+Alle tests zijn gedraaid op ons eindproduct `ApexTeam_v2.py` met Python 3.14.3 en `benchmark.py --swap -c`. Elk team speelt per kaart even vaak rood als blauw. Crashes en timeouts worden meegeteld.
 
-### 4.1 `ApexPredators` V2 (`myTeam.py`) op de vijf hoofdkaarten tegen `baselineTeam`
+### 4.1 `ApexTeam_v2` op de vijf hoofdkaarten tegen `baselineTeam`
 
 | Kaart | Potjes | W - L - G | Winst | Gem. score | Min / Max | Max. starttijd | Gem. tijd / zet | Max. tijd / zet |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -165,12 +165,12 @@ De prestaties komen direct voort uit het samenspel van de modules in `myTeam.py`
 
 ## 6. Testruns
 
-We hebben vier ontwikkelstappen getest:
+We hebben vier ontwikkelstappen getest en bewaard in `eindopdracht/`:
 
 1. `heuristicTeam.py`: iteratie 1 met lineaire gewichten (sparringpartner).
 2. `VanguardTeamV2.py`: iteratie 2 met rolgescheiden A* en doodlopende gangen.
-3. `ApexPredators` (zonder Beam Search): iteratie 3a met `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape` en `two_ply_safety`.
-4. `ApexPredators.py` en `myTeam.py` (V2, eindproduct): iteratie 3b met toevoeging van `beam_food_target()` (Beam Search over meerstaps voedselroutes).
+3. `ApexPredators.py`: iteratie 3a (V1) met `MazeAnalyzer`, `BeliefTracker`, `TeamBlackboard`, `can_escape` en `two_ply_safety`.
+4. `ApexTeam_v2.py` (en kopie `myTeam.py`): iteratie 3b (**eindproduct**) met toevoeging van `beam_food_target()`, gecorrigeerde flankering (`FIX_FLANK`) en multi-spook veiligheid (`FIX_MULTI_GHOST`).
 
 ### 6.1 Echte GUI-screenshots met 15-staps traject-overlay
 
