@@ -40,11 +40,12 @@ if os.path.isdir(LAYOUTS_DIR):
 
 # Available teams
 available_teams = [
-    "ApexPredators.py",
+    "ApexTeam_v2.py",
     "baselineTeam.py",
-    "simpleTeam.py",
-    "heuristicTeam.py",
-    "myTeam.py"
+    "myTeam.py",
+    "agents/VanguardTeamV2.py",
+    "agents/heuristicTeam.py",
+    "agents/ApexPredators.py",
 ]
 
 
@@ -81,7 +82,7 @@ class ModernPacmanLauncher:
         self._setup_tk_styles()
 
         # Variables
-        self.red_team_var = tk.StringVar(value="ApexPredators.py")
+        self.red_team_var = tk.StringVar(value="ApexTeam_v2.py")
         self.blue_team_var = tk.StringVar(value="baselineTeam.py")
         self.layout_var = tk.StringVar(value="defaultCapture")
         self.delay_var = tk.DoubleVar(value=0.005)  # Fast by default
@@ -145,7 +146,7 @@ class ModernPacmanLauncher:
                              font=("Segoe UI", 15, "bold"), bg=self.c_surface, fg=self.c_text_main)
         title_lbl.pack(anchor="w")
 
-        sub_lbl = tk.Label(t_frame, text="Decision Making (Autonome Systemen) | ApexPredators.py",
+        sub_lbl = tk.Label(t_frame, text="Decision Making (Autonome Systemen) | ApexTeam_v2.py",
                            font=("Segoe UI", 8), bg=self.c_surface, fg=self.c_text_muted)
         sub_lbl.pack(anchor="w", pady=(2, 0))
 
@@ -186,49 +187,49 @@ class ModernPacmanLauncher:
         self.presets_data = [
             {
                 "icon": "⚡",
-                "title": "ApexPredators.py vs baselineTeam.py",
-                "red": "ApexPredators.py",
+                "title": "ApexTeam_v2.py vs baselineTeam.py",
+                "red": "ApexTeam_v2.py",
                 "blue": "baselineTeam.py",
                 "keys": False,
                 "badge": "baselineTeam.py",
                 "color": self.c_accent_green,
-                "desc": "ApexPredators.py vs baselineTeam.py"
+                "desc": "ApexTeam_v2.py vs baselineTeam.py"
             },
             {
                 "icon": "🧠",
-                "title": "ApexPredators.py vs simpleTeam.py",
-                "red": "ApexPredators.py",
-                "blue": "simpleTeam.py",
+                "title": "ApexTeam_v2.py vs VanguardTeamV2.py",
+                "red": "ApexTeam_v2.py",
+                "blue": "agents/VanguardTeamV2.py",
                 "keys": False,
-                "badge": "simpleTeam.py",
+                "badge": "VanguardTeamV2.py",
                 "color": self.c_accent_purple,
-                "desc": "ApexPredators.py vs simpleTeam.py"
+                "desc": "ApexTeam_v2.py vs agents/VanguardTeamV2.py"
             },
             {
                 "icon": "🎯",
-                "title": "ApexPredators.py vs heuristicTeam.py",
-                "red": "ApexPredators.py",
-                "blue": "heuristicTeam.py",
+                "title": "ApexTeam_v2.py vs heuristicTeam.py",
+                "red": "ApexTeam_v2.py",
+                "blue": "agents/heuristicTeam.py",
                 "keys": False,
                 "badge": "heuristicTeam.py",
                 "color": self.c_accent_yellow,
-                "desc": "ApexPredators.py vs heuristicTeam.py"
+                "desc": "ApexTeam_v2.py vs agents/heuristicTeam.py"
             },
             {
                 "icon": "⚔️",
-                "title": "ApexPredators.py vs ApexPredators.py",
-                "red": "ApexPredators.py",
-                "blue": "ApexPredators.py",
+                "title": "ApexTeam_v2.py vs ApexTeam_v2.py",
+                "red": "ApexTeam_v2.py",
+                "blue": "ApexTeam_v2.py",
                 "keys": False,
-                "badge": "ApexPredators.py",
+                "badge": "ApexTeam_v2.py",
                 "color": self.c_accent_cyan,
-                "desc": "ApexPredators.py vs ApexPredators.py"
+                "desc": "ApexTeam_v2.py vs ApexTeam_v2.py"
             },
             {
                 "icon": "🕹️",
-                "title": "keyboardAgents.py vs ApexPredators.py",
-                "red": "ApexPredators.py",
-                "blue": "ApexPredators.py",
+                "title": "keyboardAgents.py vs ApexTeam_v2.py",
+                "red": "ApexTeam_v2.py",
+                "blue": "ApexTeam_v2.py",
                 "keys": True,
                 "badge": "keyboardAgents.py",
                 "color": self.c_accent_red,
