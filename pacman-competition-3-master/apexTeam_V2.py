@@ -36,7 +36,7 @@ SIGHT = 5            # exact zichtbereik in Manhattan-afstand
 BEAM_WIDTH = 5
 BEAM_DEPTH = 4
 BEAM_CANDIDATES = 6
-BEAM_WEIGHT = 35.0
+BEAM_WEIGHT = 70.0
 FIX_FLANK = True
 FIX_MULTI_GHOST = True
 
