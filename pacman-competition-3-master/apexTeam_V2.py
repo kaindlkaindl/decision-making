@@ -33,9 +33,9 @@ DIRS = [
 DELTA_MAP = dict(DIRS)
 
 SIGHT = 5            # exact zichtbereik in Manhattan-afstand
-BEAM_WIDTH = 5
+BEAM_WIDTH = 10
 BEAM_DEPTH = 4
-BEAM_CANDIDATES = 6
+BEAM_CANDIDATES = 8
 BEAM_WEIGHT = 70.0
 FIX_FLANK = True
 FIX_MULTI_GHOST = True
