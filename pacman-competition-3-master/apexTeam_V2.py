@@ -788,7 +788,7 @@ class ApexBaseAgent(CaptureAgent):
                 if any(nxt == gp and stimer >= 1 for gp, stimer in vis_scared_ghosts):
                     val += 55.0
             if action == rev_dir:
-                val -= 12.0
+                val -= 30.0
             if len(self.history) >= 2 and nxt == self.history[-2]:
                 val -= 8.0
             return val
